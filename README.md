@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/icon.png" alt="Spoils icon" width="128" height="128">
+  <img src="icon.png" alt="Spoils icon" width="128" height="128">
 </p>
 
 <h1 align="center">Spoils</h1>
@@ -15,6 +15,7 @@ Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat 
 ## Features
 
 **The roll frames**
+
 - Square item icon with the **item level** in the corner (bottom right by default, configurable)
 - Item name colored by quality, with a **Need / Greed / Pass** button row
 - Each button shows **how many players chose it**
@@ -26,6 +27,7 @@ Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat 
 - Finished rolls linger for a few seconds (configurable) and then fade out
 
 **Customization** (options window, `/spoils`)
+
 - Scale, row width, icon size, spacing, stack direction (up or down), linger time
 - Fonts, outlines and sizes for item names and small text, with a separate font / outline / size for the text on the bar
 - Bar texture, height, quality or custom bar color, background color, border
@@ -35,10 +37,12 @@ Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat 
 - A live preview of the rows is shown while the options window is open
 
 **Moving the frame**
+
 - A **drag bar** appears above the rolls whenever the options window is open or after `/spoils move`. It is never shown during real rolls.
 - Lock the position to disable dragging.
 
 **Minimap button**
+
 - Left-click: options · Right-click: unlock / lock position · Shift-click: preview rolls · Drag: move the button
 
 ---
@@ -63,36 +67,36 @@ On login you should see `Spoils: loaded (client build ...)` in chat. Type `/spoi
 
 ### Using it with ElvUI
 
-ElvUI has its own loot roll module, and it takes over the same frames. **Turn ElvUI's loot roll frames off** (in the ElvUI config under General, look for the *Loot Roll* option in the Blizzard / Misc improvements section, then reload). Menu names vary between ElvUI versions. If you see two sets of frames, or Spoils' frames never appear, this is the first thing to check.
+ElvUI has its own loot roll module, and it takes over the same frames. **Turn ElvUI's loot roll frames off** (in the ElvUI config under General, look for the _Loot Roll_ option in the Blizzard / Misc improvements section, then reload). Menu names vary between ElvUI versions. If you see two sets of frames, or Spoils' frames never appear, this is the first thing to check.
 
 ---
 
 ## Slash commands
 
-| Command | What it does |
-| --- | --- |
-| `/spoils` | Open or close the options window |
-| `/spoils move` | Show the drag bar and placement overlay; run again to hide them |
-| `/spoils lock` | Lock or unlock the frame position |
-| `/spoils test` | Show sample rolls so you can preview your styling |
-| `/spoils native` | Hide or show Blizzard's own roll frames |
-| `/spoils minimap` | Show or hide the minimap button |
-| `/spoils reset` | Reset the frame position |
-| `/spoils debug` | Toggle debug messages for troubleshooting |
-| `/spoils events` | Toggle a printout of loot / roll related game events |
+| Command           | What it does                                                    |
+| ----------------- | --------------------------------------------------------------- |
+| `/spoils`         | Open or close the options window                                |
+| `/spoils move`    | Show the drag bar and placement overlay; run again to hide them |
+| `/spoils lock`    | Lock or unlock the frame position                               |
+| `/spoils test`    | Show sample rolls so you can preview your styling               |
+| `/spoils native`  | Hide or show Blizzard's own roll frames                         |
+| `/spoils minimap` | Show or hide the minimap button                                 |
+| `/spoils reset`   | Reset the frame position                                        |
+| `/spoils debug`   | Toggle debug messages for troubleshooting                       |
+| `/spoils events`  | Toggle a printout of loot / roll related game events            |
 
 ---
 
 ## Options
 
-| Tab | Contains |
-| --- | --- |
-| **General** | Scale, row width, icon size, spacing, linger time, stack direction, item level / counts / pass button toggles, hide Blizzard's frames, lock position, minimap button |
-| **Text** | Font, outline, item name size, small text size, item level position |
-| **Bars** | Bar texture and height, bar color mode and color, bar background, border |
-| **Bar Text** | Bar text font, outline and size · countdown on/off and colors · low-time threshold · your roll number and its color · winner / everyone-passed text |
-| **Background** | Row background and border textures, colors, border size, padding, quality-tinted icon border |
-| **Buttons** | Button style (with previews), size, spacing, and the color for Need, Greed and Pass |
+| Tab            | Contains                                                                                                                                                             |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **General**    | Scale, row width, icon size, spacing, linger time, stack direction, item level / counts / pass button toggles, hide Blizzard's frames, lock position, minimap button |
+| **Text**       | Font, outline, item name size, small text size, item level position                                                                                                  |
+| **Bars**       | Bar texture and height, bar color mode and color, bar background, border                                                                                             |
+| **Bar Text**   | Bar text font, outline and size · countdown on/off and colors · low-time threshold · your roll number and its color · winner / everyone-passed text                  |
+| **Background** | Row background and border textures, colors, border size, padding, quality-tinted icon border                                                                         |
+| **Buttons**    | Button style (with previews), size, spacing, and the color for Need, Greed and Pass                                                                                  |
 
 Settings are stored account-wide in the `SpoilsDB` saved variable. **Reset to defaults** in the options window restores everything except the frame and minimap button positions.
 
@@ -101,6 +105,7 @@ Settings are stored account-wide in the `SpoilsDB` saved variable. **Reset to de
 ## Troubleshooting
 
 **No frame appears for a roll**
+
 1. Run `/spoils test`. If the sample rows show, the frames themselves work.
 2. Run `/spoils debug`, then do a real roll and read the grey lines in chat.
 3. Run `/spoils events` for a full trace of loot and roll events the client sends.
@@ -110,7 +115,7 @@ Settings are stored account-wide in the `SpoilsDB` saved variable. **Reset to de
 Disable ElvUI's loot roll frames, or any other addon that replaces them. Only one addon should own them.
 
 **Blizzard's frames are still showing**
-Make sure *Hide Blizzard's loot roll frames* is ticked on the General tab (or run `/spoils native`).
+Make sure _Hide Blizzard's loot roll frames_ is ticked on the General tab (or run `/spoils native`).
 
 When reporting a problem, please include your client build (shown in the login message), the grey `/spoils debug` lines for the roll, and any Lua error text.
 
