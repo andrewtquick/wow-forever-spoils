@@ -1,0 +1,145 @@
+<p align="center">
+  <img src="docs/icon.png" alt="Spoils icon" width="128" height="128">
+</p>
+
+<h1 align="center">Spoils</h1>
+
+<p align="center">
+  A clean, fully customizable reskin of the group loot roll frames for <b>WoW Forever</b>.
+</p>
+
+Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat design: a square item icon, a quality-colored name, roll buttons with live counts, and a timer bar that counts down to the end of the roll. Every part of it can be restyled from an in-game options window.
+
+---
+
+## Features
+
+**The roll frames**
+- Square item icon with the **item level** in the corner (bottom right by default, configurable)
+- Item name colored by quality, with a **Need / Greed / Pass** button row
+- Each button shows **how many players chose it**
+- **Countdown bar** that drains over the roll's duration, with seconds remaining (turns a warning color in the last few seconds)
+- Your choice is marked on the bar with a check mark, your **roll number**, and the roll type
+- Winner (`Won: Name`) or `Everyone passed` shown when the roll ends
+- **Hover a row** to see every player's roll, class-colored and sorted highest first
+- Hover the icon for the normal item tooltip; shift-click it to link the item in chat
+- Finished rolls linger for a few seconds (configurable) and then fade out
+
+**Customization** (options window, `/spoils`)
+- Scale, row width, icon size, spacing, stack direction (up or down), linger time
+- Fonts, outlines and sizes for item names and small text, with a separate font / outline / size for the text on the bar
+- Bar texture, height, quality or custom bar color, background color, border
+- Row backgrounds and borders with colors, transparency, border size and padding
+- **Five button styles**, shown as real previews in the dropdown: Classic, Flat Icons, Letters, Pills, Minimal, plus button size, spacing, and a color for each roll type
+- Fonts, bar textures, backgrounds and borders from **LibSharedMedia** are picked up automatically (ElvUI and many other addons register media there)
+- A live preview of the rows is shown while the options window is open
+
+**Moving the frame**
+- A **drag bar** appears above the rolls whenever the options window is open or after `/spoils move`. It is never shown during real rolls.
+- Lock the position to disable dragging.
+
+**Minimap button**
+- Left-click: options · Right-click: unlock / lock position · Shift-click: preview rolls · Drag: move the button
+
+---
+
+## Requirements
+
+- **WoW Forever** (interface `16001`)
+- Optional: [ElvUI](https://github.com/tukui-org/ElvUI) and/or any LibSharedMedia-based addon, for extra fonts and textures
+
+Spoils only targets WoW Forever. It is not written or tested for other clients.
+
+---
+
+## Installation
+
+1. Download the latest release (or clone this repository).
+2. Copy the **`Spoils`** folder into your WoW Forever `Interface/AddOns` directory, so you end up with `Interface/AddOns/Spoils/Spoils.toc`.
+3. Start the game, or run `/reload` if it is already running.
+4. If the addon shows as out of date, tick **Load out of date AddOns** on the character select screen.
+
+On login you should see `Spoils: loaded (client build ...)` in chat. Type `/spoils` to open the options.
+
+### Using it with ElvUI
+
+ElvUI has its own loot roll module, and it takes over the same frames. **Turn ElvUI's loot roll frames off** (in the ElvUI config under General, look for the *Loot Roll* option in the Blizzard / Misc improvements section, then reload). Menu names vary between ElvUI versions. If you see two sets of frames, or Spoils' frames never appear, this is the first thing to check.
+
+---
+
+## Slash commands
+
+| Command | What it does |
+| --- | --- |
+| `/spoils` | Open or close the options window |
+| `/spoils move` | Show the drag bar and placement overlay; run again to hide them |
+| `/spoils lock` | Lock or unlock the frame position |
+| `/spoils test` | Show sample rolls so you can preview your styling |
+| `/spoils native` | Hide or show Blizzard's own roll frames |
+| `/spoils minimap` | Show or hide the minimap button |
+| `/spoils reset` | Reset the frame position |
+| `/spoils debug` | Toggle debug messages for troubleshooting |
+| `/spoils events` | Toggle a printout of loot / roll related game events |
+
+---
+
+## Options
+
+| Tab | Contains |
+| --- | --- |
+| **General** | Scale, row width, icon size, spacing, linger time, stack direction, item level / counts / pass button toggles, hide Blizzard's frames, lock position, minimap button |
+| **Text** | Font, outline, item name size, small text size, item level position |
+| **Bars** | Bar texture and height, bar color mode and color, bar background, border |
+| **Bar Text** | Bar text font, outline and size · countdown on/off and colors · low-time threshold · your roll number and its color · winner / everyone-passed text |
+| **Background** | Row background and border textures, colors, border size, padding, quality-tinted icon border |
+| **Buttons** | Button style (with previews), size, spacing, and the color for Need, Greed and Pass |
+
+Settings are stored account-wide in the `SpoilsDB` saved variable. **Reset to defaults** in the options window restores everything except the frame and minimap button positions.
+
+---
+
+## Troubleshooting
+
+**No frame appears for a roll**
+1. Run `/spoils test`. If the sample rows show, the frames themselves work.
+2. Run `/spoils debug`, then do a real roll and read the grey lines in chat.
+3. Run `/spoils events` for a full trace of loot and roll events the client sends.
+4. If a roll can't be shown, Spoils prints the reason and **restores Blizzard's frame for that session** so you are never left unable to roll.
+
+**Two sets of frames, or one set missing**
+Disable ElvUI's loot roll frames, or any other addon that replaces them. Only one addon should own them.
+
+**Blizzard's frames are still showing**
+Make sure *Hide Blizzard's loot roll frames* is ticked on the General tab (or run `/spoils native`).
+
+When reporting a problem, please include your client build (shown in the login message), the grey `/spoils debug` lines for the roll, and any Lua error text.
+
+---
+
+## Known limitations
+
+- **Need, Greed and Pass only.** WoW Forever has no Disenchant or Transmog rolls, so those buttons do not exist.
+- Other players' rolls come from the loot history. If the game doesn't report a roll, its row may show fewer details than the game's own frame.
+- The hover tooltip matches rolls to rows by item ID, so two identical items rolled at the same moment share one tooltip.
+- Icons are shipped as `.tga` (the format the client reads for custom textures).
+
+---
+
+## Project layout
+
+```
+Spoils/
+├── Spoils.toc      Addon manifest
+├── Media.lua       Built-in fonts / textures plus LibSharedMedia lookups
+├── Native.lua      Hides Blizzard's roll frames (alpha + mouse only, no taint-prone changes)
+├── Core.lua        Roll frames, countdown, roll tracking, drag bar, slash commands
+├── Config.lua      Options window, dropdowns, color pickers, button previews
+├── Minimap.lua     Minimap button
+└── Art/            Addon list icon and minimap icon (.tga)
+```
+
+---
+
+## Contributing
+
+Bug reports and pull requests are welcome. Open an issue with the details described under **Troubleshooting**, or send a pull request with a short description of what changed and how you tested it in game.
