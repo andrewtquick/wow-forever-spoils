@@ -5,6 +5,9 @@
   Slash commands:  /spoils            open the options window
                    /spoils move       unlock / lock the frame position
                    /spoils test       show fake rolls to preview the look
+                   /spoils history    show the log of past rolls
+                   /spoils profile    list profiles, or switch: /spoils profile <name>
+                   /spoils purge      delete history older than the chosen limit
                    /spoils minimap    show / hide the minimap button
                    /spoils reset      reset the frame position
 -----------------------------------------------------------------------------]]
@@ -30,11 +33,15 @@ local LETTER = { need = "N", greed = "G", pass = "X" }
 local WORD   = { need = NEED or "Need", greed = GREED or "Greed", pass = PASS or "Pass" }
 
 local function RollIcon(kind) return BTN .. ROLL[kind].tex .. "-Up" end
+ns.RollIcon, ns.ROLL_WORD = RollIcon, WORD
 
 ns.LISTS = {
     outline     = { "None", "Outline", "Thick Outline" },
     barColor    = { "Item quality", "Custom color" },
     buttonStyle = { "Classic", "Flat Icons", "Letters", "Pills", "Minimal" },
+    -- starts at item quality 2, see MinQuality in History.lua
+    historyQuality = { "Uncommon (green)", "Rare (blue)", "Epic (purple)", "Legendary (orange)" },
+    historyKeep = { "1 day", "3 days", "7 days", "14 days", "30 days", "60 days", "90 days", "180 days", "365 days", "Forever" },
 }
 local OUTLINE_FLAGS = { ["None"] = "", ["Outline"] = "OUTLINE", ["Thick Outline"] = "THICKOUTLINE" }
 
@@ -71,8 +78,18 @@ ns.DEFAULTS = {
         greed = { 1.00, 0.82, 0.20, 1 },
         pass  = { 0.85, 0.30, 0.30, 1 },
     },
+    -- roll history
+    historyAll = true, historyDungeon = true, historyRaid = true,
+    historyQuality = "Uncommon (green)",
     -- minimap button
     minimap = { hide = false, angle = 215 },
+}
+
+-- Shared by every profile, so that trying out a profile can't shorten how long
+-- history is kept.
+ns.GLOBAL_DEFAULTS = {
+    historyKeep = "90 days",
+    configScale = 1, historyScale = 1,   -- size of the windows themselves
 }
 
 local function CopyTable(t)
@@ -96,7 +113,27 @@ end
 -- State
 --------------------------------------------------------------------------------
 local active, pool = {}, {}
-local playerName = UnitName("player")
+
+-- Some clients hand addons protected ("secret") values that can't be read or saved.
+local function Plain(v)
+    if issecretvalue and issecretvalue(v) then return nil end
+    return v
+end
+ns.Plain = Plain
+
+-- WoW Forever characters have a first and a last name. Unit functions return
+-- them separately; roll messages and C_LootHistory use "First Last".
+local function FullName(unit)
+    local first, last = (UnitNameUnmodified or UnitName)(unit)
+    first, last = Plain(first), Plain(last)
+    if first and last and last ~= "" and RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled() then
+        return first .. " " .. last, first
+    end
+    return first, first
+end
+
+local playerName, playerFirst = FullName("player")
+function ns.PlayerName() return playerName, playerFirst end
 
 --------------------------------------------------------------------------------
 -- Anchor (movable)
@@ -139,51 +176,69 @@ end
 function ns.IsUnlocked() return anchor:IsMouseEnabled() end
 function ns.ToggleMove() ns.SetUnlocked(not anchor:IsMouseEnabled()) end
 
+local function PlaceAnchor()
+    anchor:ClearAllPoints()
+    if db and db.pos then
+        anchor:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
+    else
+        anchor:SetPoint("LEFT", UIParent, "LEFT", 220, 0)
+    end
+end
+
 function ns.ResetPosition()
     if db then db.pos = nil end
-    anchor:ClearAllPoints()
-    anchor:SetPoint("LEFT", UIParent, "LEFT", 220, 0)
+    PlaceAnchor()
 end
 
 --------------------------------------------------------------------------------
 -- Helpers
 --------------------------------------------------------------------------------
 local classCache = {}
-local function ColoredName(name)
-    if not name then return "?" end
+local function ClassOf(name)
     local short = name:match("^([^-]+)") or name
     local class = classCache[short]
-    if not class then
-        local unit
-        if UnitName("player") == short then
-            unit = "player"
-        else
-            local n, prefix
-            if IsInRaid() then n, prefix = GetNumGroupMembers(), "raid"
-            else n, prefix = GetNumSubgroupMembers(), "party" end
-            for i = 1, n do
-                local u = prefix .. i
-                if UnitName(u) == short then unit = u break end
-            end
-        end
-        if unit then
-            local _, c = UnitClass(unit)
-            class = c
-            if class then classCache[short] = class end
+    if class then return class end
+
+    local unit
+    if short == playerName then
+        unit = "player"
+    else
+        local n, prefix
+        if IsInRaid() then n, prefix = GetNumGroupMembers(), "raid"
+        else n, prefix = GetNumSubgroupMembers(), "party" end
+        for i = 1, n do
+            local u = prefix .. i
+            if FullName(u) == short then unit = u break end
         end
     end
+    if unit then
+        local _, c = UnitClass(unit)
+        class = c
+        if class then classCache[short] = class end
+    end
+    return class
+end
+ns.ClassOf = ClassOf
+
+-- class is optional: the history log passes the one it saved with the roll.
+local function ColoredName(name, class)
+    if not name then return "?" end
+    local short = name:match("^([^-]+)") or name
+    class = class or ClassOf(name)
     local col = class and RAID_CLASS_COLORS[class]
     if col then
         return format("|cff%02x%02x%02x%s|r", math.floor(col.r * 255 + 0.5), math.floor(col.g * 255 + 0.5), math.floor(col.b * 255 + 0.5), short)
     end
     return short
 end
+ns.ColoredName = ColoredName
 
 local function QualityColor(q)
     local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q or 1]
     if c then return c.r, c.g, c.b end
     return 1, 1, 1
 end
+ns.QualityColor = QualityColor
 
 local function CountKeys(t)
     local n = 0
@@ -833,6 +888,7 @@ local function ItemInfo(link)
     local ok, a, b, c3, d, e, f, g, h, i, j = pcall(fn, link)
     if ok then return a, b, c3, d, e, f, g, h, i, j end
 end
+ns.ItemInfo = ItemInfo
 
 local function ItemLevel(link)
     local fn = (C_Item and C_Item.GetDetailedItemLevelInfo) or _G.GetDetailedItemLevelInfo
@@ -921,92 +977,222 @@ function ns.ResetDefaults()
 end
 
 --------------------------------------------------------------------------------
+-- Profiles: SpoilsDB.profiles holds named settings for the whole account,
+-- SpoilsCharDB.profile is the one this character uses.
+--------------------------------------------------------------------------------
+local DEFAULT_PROFILE = "Default"
+ns.DEFAULT_PROFILE = DEFAULT_PROFILE
+
+-- Before profiles, SpoilsDB itself was the settings table.
+local function LoadDB()
+    SpoilsDB = SpoilsDB or {}
+    SpoilsCharDB = SpoilsCharDB or {}
+    if not SpoilsDB.profiles then
+        local old, global = SpoilsDB, {}
+        if (old.dbVersion or 0) < 2 then old.hideNative = true end
+        old.dbVersion = nil
+        for k in pairs(ns.GLOBAL_DEFAULTS) do
+            global[k], old[k] = old[k], nil
+        end
+        SpoilsDB = { profiles = { [DEFAULT_PROFILE] = old }, global = global }
+    end
+    SpoilsDB.global = SpoilsDB.global or {}
+    MergeDefaults(SpoilsDB.global, ns.GLOBAL_DEFAULTS)
+    ns.global = SpoilsDB.global
+end
+
+local function UseProfile(name)
+    local profiles = SpoilsDB.profiles
+    if not (name and profiles[name]) then name = DEFAULT_PROFILE end   -- new character, or deleted
+    profiles[name] = profiles[name] or {}
+    SpoilsCharDB.profile = name
+
+    db = profiles[name]
+    ns.db = db
+    MergeDefaults(db, ns.DEFAULTS)
+    -- a saved choice that is no longer offered goes back to the default
+    if not ns.History.MinQuality() then db.historyQuality = ns.DEFAULTS.historyQuality end
+
+    anchor:SetScale(db.scale)
+    PlaceAnchor()
+    anchor:SetSize(db.width, db.iconSize)
+end
+
+function ns.CurrentProfile() return SpoilsCharDB.profile end
+
+-- Default first, then by name.
+function ns.ProfileList()
+    local list = {}
+    for name in pairs(SpoilsDB.profiles) do
+        if name ~= DEFAULT_PROFILE then list[#list + 1] = name end
+    end
+    table.sort(list)
+    table.insert(list, 1, DEFAULT_PROFILE)
+    return list
+end
+
+local function FindProfile(name)
+    for _, have in ipairs(ns.ProfileList()) do
+        if have:lower() == name:lower() then return have end
+    end
+end
+
+-- Returns false if there is no such profile (upper / lower case is ignored).
+function ns.SwitchProfile(name)
+    name = FindProfile(name)
+    if not name then return false end
+    -- an open color picker would go on editing the profile we are leaving
+    if ColorPickerFrame and ColorPickerFrame:IsShown() then ColorPickerFrame:Hide() end
+    UseProfile(name)
+    ns.ApplyAll()
+    if ns.UpdateMinimap then ns.UpdateMinimap() end
+    if ns.Native then ns.Native.Refresh() end
+    if ns.RefreshConfig then ns.RefreshConfig() end
+    return true
+end
+
+-- Makes a copy of the current settings and switches to it. Returns false and
+-- the reason if the name can't be used.
+function ns.CreateProfile(name)
+    name = (name or ""):gsub("|", ""):match("^%s*(.-)%s*$")
+    if name == "" then return false, "type a name for the new profile first" end
+    if FindProfile(name) then return false, "there already is a profile named " .. FindProfile(name) end
+    SpoilsDB.profiles[name] = CopyTable(db)
+    return ns.SwitchProfile(name)
+end
+
+-- Deletes the current profile; whoever used it is back on Default.
+function ns.DeleteProfile()
+    local name = ns.CurrentProfile()
+    if name == DEFAULT_PROFILE then return end
+    ns.SwitchProfile(DEFAULT_PROFILE)
+    SpoilsDB.profiles[name] = nil
+    if ns.RefreshConfig then ns.RefreshConfig() end
+end
+
+--------------------------------------------------------------------------------
 -- Chat message parsing (who rolled what)
 --------------------------------------------------------------------------------
+-- The player can show up as "You", by first name only or by full name. Every
+-- spelling is turned into playerName so nobody is listed twice.
+local function CanonicalName(name, isSelf)
+    if isSelf then return playerName, true end
+    if not name then return nil, false end
+    if name == playerName or name == playerFirst or name:lower() == (YOU or "You"):lower() then
+        return playerName, true
+    end
+    return name, false
+end
+ns.CanonicalName = CanonicalName
+
+-- Roll messages may start with a clickable "|HlootHistory:id|h[Loot]|h: " tag.
+local function StripTag(s)
+    return (s:gsub("|HlootHistory:[^|]*|h.-|h:?%s*", ""))
+end
+
 local function Compile(gs)
-    local order, idx = {}, 0
-    local s = gs:gsub("%%(%d*)%$?([sd])", function(pos, t)
-        idx = idx + 1
-        order[idx] = tonumber(pos) or idx
+    local s = StripTag(gs):gsub("%%%d*%$?([sd])", function(t)
         return t == "d" and "\001" or "\002"
     end)
     s = s:gsub("[%(%)%.%[%]%*%+%-%?%^%$%%]", "%%%0")
     s = s:gsub("\001", "(%%d+)")
     s = s:gsub("\002", "(.-)")
-    return "^" .. s .. "$", order
+    return "^" .. s .. "$"
 end
 
+-- First match wins, so specific messages come before the general ones that
+-- would also match them ("Everyone passed on" / "%s passed on").
 local DEFS = {
-    { "LOOT_ROLL_NEED",                    "need",  p = 1, i = 2 },
-    { "LOOT_ROLL_NEED_SELF",               "need",  me = true, i = 1 },
-    { "LOOT_ROLL_GREED",                   "greed", p = 1, i = 2 },
-    { "LOOT_ROLL_GREED_SELF",              "greed", me = true, i = 1 },
-    { "LOOT_ROLL_PASSED",                  "pass",  p = 1, i = 2 },
-    { "LOOT_ROLL_PASSED_SELF",             "pass",  me = true, i = 1 },
-    { "LOOT_ROLL_PASSED_AUTO",             "pass",  p = 1, i = 2 },
-    { "LOOT_ROLL_PASSED_AUTO_FEMALE",      "pass",  p = 1, i = 2 },
-    { "LOOT_ROLL_PASSED_SELF_AUTO",        "pass",  me = true, i = 1 },
-    { "LOOT_ROLL_ROLLED_NEED",             "need",  r = 1, i = 2, p = 3 },
-    { "LOOT_ROLL_ROLLED_GREED",            "greed", r = 1, i = 2, p = 3 },
-    { "LOOT_ROLL_WON",                     "won",   p = 1, i = 2 },
-    { "LOOT_ROLL_YOU_WON",                 "won",   me = true, i = 1 },
-    { "LOOT_ROLL_WON_NO_SPAM_NEED",        "won",   p = 1, i = 2 },
-    { "LOOT_ROLL_WON_NO_SPAM_GREED",       "won",   p = 1, i = 2 },
-    { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED",    "won",   me = true, i = 1 },
-    { "LOOT_ROLL_YOU_WON_NO_SPAM_GREED",   "won",   me = true, i = 1 },
-    { "LOOT_ROLL_ALL_PASSED",              "allpass", i = 1 },
+    { "LOOT_ROLL_ALL_PASSED",              "allpass" },
+    { "LOOT_ROLL_PASSED_SELF_AUTO",        "pass",  me = true },
+    { "LOOT_ROLL_PASSED_SELF",             "pass",  me = true },
+    { "LOOT_ROLL_PASSED_AUTO",             "pass" },
+    { "LOOT_ROLL_PASSED_AUTO_FEMALE",      "pass" },
+    { "LOOT_ROLL_PASSED",                  "pass" },
+    { "LOOT_ROLL_NEED_SELF",               "need",  me = true },
+    { "LOOT_ROLL_NEED",                    "need" },
+    { "LOOT_ROLL_GREED_SELF",              "greed", me = true },
+    { "LOOT_ROLL_GREED",                   "greed" },
+    { "LOOT_ROLL_ROLLED_NEED_ROLE_BONUS",  "need" },
+    { "LOOT_ROLL_ROLLED_NEED",             "need" },
+    { "LOOT_ROLL_ROLLED_GREED",            "greed" },
+    { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED",    "won",   me = true, with = "need" },
+    { "LOOT_ROLL_YOU_WON_NO_SPAM_GREED",   "won",   me = true, with = "greed" },
+    { "LOOT_ROLL_WON_NO_SPAM_NEED",        "won",   with = "need" },
+    { "LOOT_ROLL_WON_NO_SPAM_GREED",       "won",   with = "greed" },
+    { "LOOT_ROLL_YOU_WON",                 "won",   me = true },
+    { "LOOT_ROLL_WON",                     "won" },
 }
 
 local patterns = {}
 for _, d in ipairs(DEFS) do
     local gs = _G[d[1]]
     if type(gs) == "string" then
-        local pat, order = Compile(gs)
-        patterns[#patterns + 1] = {
-            pat = pat, order = order, kind = d[2],
-            me = d.me, p = d.p, i = d.i, r = d.r,
-        }
+        patterns[#patterns + 1] = { pat = Compile(gs), kind = d[2], me = d.me, with = d.with }
+    end
+end
+
+-- Captures are told apart by what they look like, because their order differs
+-- between messages, locales and clients.
+local function ReadCaptures(caps)
+    local link, roll, who
+    for _, v in ipairs(caps) do
+        if v:find("|Hitem:", 1, true) then
+            link = link or v
+        elseif v:match("^%d+$") then
+            roll = roll or tonumber(v)
+        elseif v ~= "" then
+            who = who or v:gsub("|Hplayer:[^|]*|h%[?([^%]|]*)%]?|h", "%1")
+                          :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        end
+    end
+    return link, roll, who
+end
+
+-- Returns { kind, link, who, isMe, roll, with } or nil.
+--   kind: need / greed / pass / won / allpass.  with: what a winner won with.
+function ns.ParseLootMessage(msg)
+    msg = Plain(msg)
+    if type(msg) ~= "string" then return end
+    msg = StripTag(msg)
+    for _, d in ipairs(patterns) do
+        local caps = { msg:match(d.pat) }
+        if caps[1] then
+            local link, roll, who = ReadCaptures(caps)
+            if not link then return end
+            local name, isMe = CanonicalName(who, d.me)
+            return { kind = d.kind, link = link, who = name, isMe = isMe, roll = roll, with = d.with }
+        end
     end
 end
 
 local function OnLootMessage(msg)
-    for _, d in ipairs(patterns) do
-        local caps = { msg:match(d.pat) }
-        if caps[1] ~= nil then
-            local args = {}
-            for n, v in ipairs(caps) do args[d.order[n]] = v end
+    local m = ns.ParseLootMessage(msg)
+    if not m then return end
 
-            local link = d.i and args[d.i]
-            local itemID = link and link:match("item:(%d+)")
-            local row = itemID and FindRowByItemID(itemID)
-            if not row then return end
-
-            local who = d.me and playerName or (d.p and args[d.p])
-            local isMe = d.me or (who and (who:match("^([^-]+)") or who) == playerName)
-            local roll = d.r and tonumber(args[d.r])
-
-            if d.kind == "won" then
-                row.winner = who
-                if not row.fadeAt or row.fadeAt < GetTime() + db.fadeDelay then
-                    row.fadeAt = GetTime() + db.fadeDelay + 2
-                end
-            elseif d.kind == "allpass" then
-                row.allPassed = true
-            elseif who then
-                local entry = row.data[d.kind][who] or {}
-                row.data[d.kind][who] = entry
-                if roll then entry.roll = roll end
-                if isMe then
-                    row.myChoice = d.kind
-                    if roll then row.myRoll = roll end
-                end
+    local row = FindRowByItemID(m.link:match("item:(%d+)"))
+    if row then
+        if m.kind == "won" then
+            row.winner = m.who
+            if not row.fadeAt or row.fadeAt < GetTime() + db.fadeDelay then
+                row.fadeAt = GetTime() + db.fadeDelay + 2
             end
-
-            UpdateRow(row)
-            RefreshTooltipIfHovered(row)
-            return
+        elseif m.kind == "allpass" then
+            row.allPassed = true
+        elseif m.who then
+            local entry = row.data[m.kind][m.who] or {}
+            row.data[m.kind][m.who] = entry
+            if m.roll then entry.roll = m.roll end
+            if m.isMe then
+                row.myChoice = m.kind
+                if m.roll then row.myRoll = m.roll end
+            end
         end
+        UpdateRow(row)
+        RefreshTooltipIfHovered(row)
     end
+
+    ns.History.OnMessage(m)
 end
 
 --------------------------------------------------------------------------------
@@ -1016,35 +1202,44 @@ end
 -- 3 Greed, 4 NoRoll, 5 Pass
 local STATE_KIND = { [0] = "need", [1] = "need", [3] = "greed", [5] = "pass" }
 
-function ns.SyncLootHistory(encounterID, lootListID)
-    if not (C_LootHistory and C_LootHistory.GetSortedInfoForDrop) then return end
-    if not encounterID or not lootListID then return end
-    local ok, info = pcall(C_LootHistory.GetSortedInfoForDrop, encounterID, lootListID)
-    if not ok or type(info) ~= "table" then return end
+ns.STATE_KIND = STATE_KIND
 
-    local itemID = info.itemHyperlink and info.itemHyperlink:match("item:(%d+)")
-    local row = itemID and FindRowByItemID(itemID)
-    if not row then return end
-
+local function ApplyDropToRow(row, info)
     row.data = { need = {}, greed = {}, pass = {} }
     for _, r in ipairs(info.rollInfos or {}) do
-        local kind = STATE_KIND[r.state]
-        if kind and r.playerName then
-            row.data[kind][r.playerName] = { roll = r.roll }
+        local kind, name = STATE_KIND[r.state], Plain(r.playerName)
+        if kind and name then
+            row.data[kind][CanonicalName(name, r.isSelf)] = { roll = r.roll }
             if r.isSelf then
                 row.myChoice = kind
                 row.myRoll = r.roll
             end
         end
     end
-    if info.winner and info.winner.playerName then
-        row.winner = info.winner.playerName
+    local winner = info.winner and Plain(info.winner.playerName)
+    if winner then
+        row.winner = CanonicalName(winner, info.winner.isSelf)
         if not row.fadeAt then row.fadeAt = GetTime() + db.fadeDelay + 2 end
     elseif info.allPassed then
         row.allPassed = true
     end
     UpdateRow(row)
     RefreshTooltipIfHovered(row)
+end
+
+function ns.SyncLootHistory(encounterID, lootListID)
+    if not (C_LootHistory and C_LootHistory.GetSortedInfoForDrop) then return end
+    if not encounterID or not lootListID then return end
+    local ok, info = pcall(C_LootHistory.GetSortedInfoForDrop, encounterID, lootListID)
+    if not ok or type(info) ~= "table" then return end
+
+    local link = Plain(info.itemHyperlink)
+    local itemID = link and link:match("item:(%d+)")
+    if not itemID then return end
+    local row = FindRowByItemID(itemID)
+    if row then ApplyDropToRow(row, info) end
+
+    ns.History.OnDrop(encounterID, lootListID, info)
 end
 
 --------------------------------------------------------------------------------
@@ -1157,6 +1352,7 @@ function ns.StartRoll(rollID, rollTime, attempt)
     ns.failsafe = nil
     ns.Debug("roll shown: " .. tostring(name))
     if ns.Native then ns.Native.Refresh() end
+    ns.History.OnStart(rollID, link, quality)
 end
 
 --------------------------------------------------------------------------------
@@ -1168,22 +1364,12 @@ ev:RegisterEvent("PLAYER_LOGIN")
 
 ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
-        SpoilsDB = SpoilsDB or {}
-        db = SpoilsDB
-        MergeDefaults(db, ns.DEFAULTS)
-        if (db.dbVersion or 0) < 2 then db.hideNative = true end
-        db.dbVersion = 2
-        ns.db = db
-
-        anchor:SetScale(db.scale)
-        if db.pos then
-            anchor:ClearAllPoints()
-            anchor:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
-        end
-        anchor:SetSize(db.width, db.iconSize)
+        LoadDB()
+        UseProfile(SpoilsCharDB.profile)
 
     elseif event == "PLAYER_LOGIN" then
-        playerName = UnitName("player")
+        playerName, playerFirst = FullName("player")
+        ns.History.Load()
         -- Stop Blizzard from opening its own roll frames. The old-client route
         -- (unregister on UIParent) is harmless on newer clients, which is why the
         -- frames are also hidden directly (Native.lua) - that works everywhere.
@@ -1195,6 +1381,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
         pcall(ev.RegisterEvent, ev, "LOOT_HISTORY_UPDATE_DROP")
         if ns.Native then ns.Native.Install() end
         if ns.InitMinimap then ns.InitMinimap() end
+        ns.History.Purge()
         local _, build = GetBuildInfo()
         print(PREFIX .. "loaded (client build " .. tostring(build) .. "). /spoils for options.")
 
@@ -1249,6 +1436,7 @@ end
 --------------------------------------------------------------------------------
 SLASH_SPOILS1 = "/spoils"
 SlashCmdList["SPOILS"] = function(msg)
+    local rest = (msg or ""):match("^%s*%S+%s+(.-)%s*$") or ""
     msg = (msg or ""):lower():match("^%s*(%S*)")
     if msg == "" or msg == "config" or msg == "options" then
         if ns.ToggleConfig then ns.ToggleConfig() end
@@ -1260,6 +1448,18 @@ SlashCmdList["SPOILS"] = function(msg)
         print("|cff33ff99Spoils|r: position " .. (db.lockPosition and "locked" or "unlocked"))
     elseif msg == "test" then
         ns.RunTest()
+    elseif msg == "history" or msg == "log" then
+        ns.History.Toggle()
+    elseif msg == "profile" or msg == "profiles" then
+        if rest == "" then
+            print(PREFIX .. "using profile " .. ns.CurrentProfile() .. ". Available: " .. table.concat(ns.ProfileList(), ", "))
+        elseif ns.SwitchProfile(rest) then
+            print(PREFIX .. "switched to profile " .. ns.CurrentProfile())
+        else
+            print(PREFIX .. "no profile named " .. rest .. ". Available: " .. table.concat(ns.ProfileList(), ", "))
+        end
+    elseif msg == "purge" then
+        ns.History.PurgeNow()
     elseif msg == "reset" then
         ns.ResetPosition()
     elseif msg == "events" then
@@ -1275,6 +1475,6 @@ SlashCmdList["SPOILS"] = function(msg)
         db.minimap.hide = not db.minimap.hide
         if ns.UpdateMinimap then ns.UpdateMinimap() end
     else
-        print("|cff33ff99Spoils|r: /spoils [config] | move | lock | test | native | debug | events | minimap | reset")
+        print("|cff33ff99Spoils|r: /spoils [config] | history | purge | profile [name] | move | lock | test | native | debug | events | minimap | reset")
     end
 end

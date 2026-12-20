@@ -3,12 +3,14 @@
 ## IconTexture: Interface\AddOns\Spoils\Art\icon.tga
 ## Notes: Clean, customizable reskin of the Need / Greed / Pass group loot roll frames for WoW Forever, with live roll tracking.
 ## Author: You
-## Version: 3.2.0
-## SavedVariables: SpoilsDB
+## Version: 3.3.0
+## SavedVariables: SpoilsDB, SpoilsHistoryDB
+## SavedVariablesPerCharacter: SpoilsCharDB
 ## OptionalDeps: ElvUI, LibSharedMedia-3.0, SharedMedia
 
 Media.lua
 Native.lua
 Core.lua
 Config.lua
+History.lua
 Minimap.lua

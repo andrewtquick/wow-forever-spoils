@@ -41,9 +41,31 @@ Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat 
 - A **drag bar** appears above the rolls whenever the options window is open or after `/spoils move`. It is never shown during real rolls.
 - Lock the position to disable dragging.
 
+**Roll history**
+
+- `/spoils history` opens a log of every item that was rolled for, newest first
+- Also opens with a **middle-click on the minimap button**, or a key of your choice: game menu > Options > Keybindings > **Spoils** > _Toggle roll history_
+- **Click an item to expand it**, click again to collapse it; several can be open at once
+- Each item shows when it dropped and, expanded, where (**World, Dungeon or Raid**, plus the zone and, when the game reports it, the boss)
+- The **winner is listed first** with their Need / Greed choice and roll, then everyone else from the highest roll to the lowest, with passes last. Your own roll is marked **(me)**
+- Hover an item for its tooltip; shift-click it to link it in chat
+- Choose what is recorded on the **History** tab: all rolls, or only dungeon and / or raid rolls, from a minimum item quality up (green by default)
+- Kept for 90 days by default (1 day to forever), separately for each character: you only see the rolls that character saw. Older entries are deleted at login and whenever a new item is recorded, or right away with `/spoils purge`
+- _Reset to defaults_ keeps the log and how long it is stored; use **Clear history** in the window to empty it
+
+**Profiles**
+
+- Save different setups under a name and switch between them on the **Profiles** tab, or with `/spoils profile <name>`
+- Each character remembers which profile it uses; new characters start on _Default_. Characters on the same profile share every change
+- A new profile starts as a copy of the current one
+
+**Window size**
+
+- The options and roll history windows each have a `[-] 100% [+]` control in the title bar. Both sizes are remembered; click the percentage to go back to 100%
+
 **Minimap button**
 
-- Left-click: options · Right-click: unlock / lock position · Shift-click: preview rolls · Drag: move the button
+- Left-click: options · Right-click: unlock / lock position · Middle-click: roll history · Shift-click: preview rolls · Drag: move the button
 
 ---
 
@@ -79,6 +101,9 @@ ElvUI has its own loot roll module, and it takes over the same frames. **Turn El
 | `/spoils move`    | Show the drag bar and placement overlay; run again to hide them |
 | `/spoils lock`    | Lock or unlock the frame position                               |
 | `/spoils test`    | Show sample rolls so you can preview your styling               |
+| `/spoils history` | Open or close the log of past rolls                             |
+| `/spoils profile` | List profiles; add a name to switch (`/spoils profile Healer`)  |
+| `/spoils purge`   | Delete history older than the limit set on the History tab      |
 | `/spoils native`  | Hide or show Blizzard's own roll frames                         |
 | `/spoils minimap` | Show or hide the minimap button                                 |
 | `/spoils reset`   | Reset the frame position                                        |
@@ -97,8 +122,10 @@ ElvUI has its own loot roll module, and it takes over the same frames. **Turn El
 | **Bar Text**   | Bar text font, outline and size · countdown on/off and colors · low-time threshold · your roll number and its color · winner / everyone-passed text                  |
 | **Background** | Row background and border textures, colors, border size, padding, quality-tinted icon border                                                                         |
 | **Buttons**    | Button style (with previews), size, spacing, and the color for Need, Greed and Pass                                                                                  |
+| **History**    | Record all / dungeon / raid rolls, minimum item quality, how long to keep history, delete old entries                                                                |
+| **Profiles**   | Switch, create and delete profiles                                                                                                                                   |
 
-Settings are stored account-wide in the `SpoilsDB` saved variable. **Reset to defaults** in the options window restores everything except the frame and minimap button positions.
+Settings are stored account-wide in the `SpoilsDB` saved variable, and each character's profile choice and roll history in `SpoilsCharDB`. **Reset to defaults** in the options window resets the current profile, except the frame and minimap button positions. The window sizes and how long history is kept are shared by all profiles and not reset.
 
 ---
 
@@ -139,7 +166,10 @@ Spoils/
 ├── Native.lua      Hides Blizzard's roll frames (alpha + mouse only, no taint-prone changes)
 ├── Core.lua        Roll frames, countdown, roll tracking, drag bar, slash commands
 ├── Config.lua      Options window, dropdowns, color pickers, button previews
+├── History.lua     Roll history log and its window
+├── Bindings.xml    Key binding for the roll history
 ├── Minimap.lua     Minimap button
+├── CHANGELOG.md    What changed in each version
 └── Art/            Addon list icon and minimap icon (.tga)
 ```
 
