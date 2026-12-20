@@ -49,9 +49,10 @@ Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat 
 - Each item shows when it dropped and, expanded, where (**World, Dungeon or Raid**, plus the zone and, when the game reports it, the boss)
 - The **winner is listed first** with their Need / Greed choice and roll, then everyone else from the highest roll to the lowest, with passes last. Your own roll is marked **(me)**
 - Hover an item for its tooltip; shift-click it to link it in chat
+- **Filter the list** by item name, quality and location (a kind of place such as _Dungeon_, or a single zone). Filters combine; **Reset filters** shows everything again
 - Choose what is recorded on the **History** tab: all rolls, or only dungeon and / or raid rolls, from a minimum item quality up (green by default)
 - Kept for 90 days by default (1 day to forever), separately for each character: you only see the rolls that character saw. Older entries are deleted at login and whenever a new item is recorded, or right away with `/spoils purge`
-- _Reset to defaults_ keeps the log and how long it is stored; use **Clear history** in the window to empty it
+- _Reset to defaults_ keeps the log and how long it is stored; use **Clear all history** in the window to empty it
 
 **Profiles**
 

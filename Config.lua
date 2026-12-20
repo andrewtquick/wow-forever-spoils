@@ -68,6 +68,19 @@ local function MakeButton(parent, text, w, h)
     return b
 end
 
+local function MakeEditBox(parent, w)
+    local box = CreateFrame("EditBox", nil, parent, BACKDROP_TPL)
+    box:SetSize(w, 22)
+    FlatBackdrop(box, { 0.12, 0.12, 0.14, 1 }, { 0, 0, 0, 1 })
+    box:SetFont(FONT, 12, "")
+    box:SetTextColor(0.9, 0.9, 0.9)
+    box:SetTextInsets(8, 8, 0, 0)
+    box:SetMaxLetters(32)
+    box:SetAutoFocus(false)
+    box:SetScript("OnEscapePressed", function() box:ClearFocus() end)
+    return box
+end
+
 -- For things that can't be undone: runs onConfirm on the second click.
 local function MakeConfirmButton(parent, text, w, h, onConfirm)
     local b = MakeButton(parent, text, w, h)
@@ -137,12 +150,6 @@ local function AddScaler(f, key, x)
     Apply(Limit(ns.global[key]))
 end
 
--- shared with the history window
-ns.UI = {
-    FlatBackdrop = FlatBackdrop, NewText = NewText, MakeButton = MakeButton,
-    MakeConfirmButton = MakeConfirmButton, AddScaler = AddScaler, ACCENT = ACCENT,
-}
-
 --------------------------------------------------------------------------------
 -- Dropdown list popup (scrollable, with font / texture previews)
 --------------------------------------------------------------------------------
@@ -183,7 +190,7 @@ end
 local function OpenPicker(owner, list, current, mediaType, onSelect)
     local p = GetPicker()
     p.onSelect = onSelect
-    p:SetScale(config:GetScale())
+    p:SetScale(owner:GetEffectiveScale() / UIParent:GetEffectiveScale())
 
     for i, name in ipairs(list) do
         local it = p.items[i]
@@ -250,6 +257,49 @@ local function OpenPicker(owner, list, current, mediaType, onSelect)
     p:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
     p:Show()
 end
+
+local function HidePicker()
+    if picker then picker:Hide() end
+end
+
+-- The caller places the button and sets its first text.
+local function MakeDropdown(parent, w, listFn, get, set, mediaType)
+    local b = CreateFrame("Button", nil, parent, BACKDROP_TPL)
+    b:SetSize(w, 22)
+    FlatBackdrop(b, { 0.12, 0.12, 0.14, 1 }, { 0, 0, 0, 1 })
+
+    b.text = NewText(b, 12)
+    b.text:SetPoint("LEFT", 8, 0)
+    b.text:SetPoint("RIGHT", -22, 0)
+    b.text:SetJustifyH("LEFT")
+    b.text:SetWordWrap(false)
+
+    b.arrow = b:CreateTexture(nil, "OVERLAY")
+    b.arrow:SetSize(14, 14)
+    b.arrow:SetPoint("RIGHT", -5, 0)
+    b.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+
+    b:SetScript("OnEnter", function(self)
+        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1) end
+    end)
+    b:SetScript("OnLeave", function(self)
+        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(0, 0, 0, 1) end
+    end)
+    b:SetScript("OnClick", function(self)
+        OpenPicker(self, listFn(), get(), mediaType, function(v)
+            set(v)
+            self.text:SetText(v)
+        end)
+    end)
+    return b
+end
+
+-- shared with the history window
+ns.UI = {
+    FlatBackdrop = FlatBackdrop, NewText = NewText, MakeButton = MakeButton,
+    MakeConfirmButton = MakeConfirmButton, AddScaler = AddScaler, ACCENT = ACCENT,
+    MakeEditBox = MakeEditBox, MakeDropdown = MakeDropdown, HidePicker = HidePicker,
+}
 
 --------------------------------------------------------------------------------
 -- Color picker (works with both the old and the new Blizzard API)
@@ -381,35 +431,11 @@ local function Dropdown(page, label, key, listFn, mediaType)
     local get = type(key) == "table" and key.get or function() return Get(key) end
     local set = type(key) == "table" and key.set or function(v) Set(key, v) end
     local y = NextRow(page, label)
-    local b = CreateFrame("Button", nil, page, BACKDROP_TPL)
-    b:SetSize(230, 22)
+    local b = MakeDropdown(page, 230, listFn, get, function(v)
+        set(v)
+        ns.ApplyAll()
+    end, mediaType)
     b:SetPoint("TOPLEFT", CTRL_X, y - 3)
-    FlatBackdrop(b, { 0.12, 0.12, 0.14, 1 }, { 0, 0, 0, 1 })
-
-    b.text = NewText(b, 12)
-    b.text:SetPoint("LEFT", 8, 0)
-    b.text:SetPoint("RIGHT", -22, 0)
-    b.text:SetJustifyH("LEFT")
-    b.text:SetWordWrap(false)
-
-    b.arrow = b:CreateTexture(nil, "OVERLAY")
-    b.arrow:SetSize(14, 14)
-    b.arrow:SetPoint("RIGHT", -5, 0)
-    b.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
-
-    b:SetScript("OnEnter", function(self)
-        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1) end
-    end)
-    b:SetScript("OnLeave", function(self)
-        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(0, 0, 0, 1) end
-    end)
-    b:SetScript("OnClick", function(self)
-        OpenPicker(self, listFn(), get(), mediaType, function(v)
-            set(v)
-            self.text:SetText(v)
-            ns.ApplyAll()
-        end)
-    end)
     AddRefresher(page, function() b.text:SetText(get()) end)
 end
 
@@ -525,15 +551,8 @@ local function BuildProfiles(page)
     Dropdown(page, "This character uses", { get = ns.CurrentProfile, set = ns.SwitchProfile }, ns.ProfileList)
 
     local y = NextRow(page, "New profile")
-    local box = CreateFrame("EditBox", nil, page, BACKDROP_TPL)
-    box:SetSize(230, 22)
+    local box = MakeEditBox(page, 230)
     box:SetPoint("TOPLEFT", CTRL_X, y - 3)
-    FlatBackdrop(box, { 0.12, 0.12, 0.14, 1 }, { 0, 0, 0, 1 })
-    box:SetFont(FONT, 12, "")
-    box:SetTextColor(0.9, 0.9, 0.9)
-    box:SetTextInsets(8, 8, 0, 0)
-    box:SetMaxLetters(32)
-    box:SetAutoFocus(false)
     local function Create()
         local ok, reason = ns.CreateProfile(box:GetText())
         if ok then
@@ -544,7 +563,6 @@ local function BuildProfiles(page)
         end
     end
     box:SetScript("OnEnterPressed", Create)
-    box:SetScript("OnEscapePressed", function() box:ClearFocus() end)
     local create = MakeButton(page, "Create", 80, 22)
     create:SetPoint("LEFT", box, "RIGHT", 6, 0)
     create:SetScript("OnClick", Create)

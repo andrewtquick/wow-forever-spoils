@@ -338,6 +338,86 @@ function History.PlaceText(e)
     return text
 end
 
+--------------------------------------------------------------------------------
+-- Filters. Not saved between sessions.
+--------------------------------------------------------------------------------
+local ANY_QUALITY, ANY_PLACE = "All qualities", "All locations"
+local filter = { text = "", quality = ANY_QUALITY, place = ANY_PLACE }
+
+local function ItemName(e)
+    return e.link:match("%[(.-)%]") or ns.ItemInfo(e.link) or "?"
+end
+
+-- Looked up again for items the client didn't know yet when they were logged.
+local function ItemQuality(e)
+    if not e.quality then
+        local _, _, quality = ns.ItemInfo(e.link)
+        e.quality = quality
+    end
+    return e.quality
+end
+
+local function QualityLabel(q)
+    return _G["ITEM_QUALITY" .. q .. "_DESC"] or "Quality " .. q
+end
+
+-- "Dungeon" and "Dungeon: Deadmines"; the second is nil without a zone.
+local function PlaceLabels(e)
+    local kind = PLACE[e.place] or "Unknown"
+    return kind, e.zone and e.zone ~= "" and (kind .. ": " .. e.zone) or nil
+end
+
+-- The choices only offer what is in the log.
+function History.QualityChoices()
+    local seen, list = {}, {}
+    for _, e in ipairs(entries) do
+        local q = ItemQuality(e)
+        if q and not seen[q] then
+            seen[q] = true
+            list[#list + 1] = q
+        end
+    end
+    table.sort(list)
+    for i, q in ipairs(list) do list[i] = QualityLabel(q) end
+    table.insert(list, 1, ANY_QUALITY)
+    return list
+end
+
+-- Sorting puts every kind of place right above its own zones.
+function History.PlaceChoices()
+    local seen, list = {}, {}
+    local function Add(label)
+        if label and not seen[label] then
+            seen[label] = true
+            list[#list + 1] = label
+        end
+    end
+    for _, e in ipairs(entries) do
+        local kind, zone = PlaceLabels(e)
+        Add(kind)
+        Add(zone)
+    end
+    table.sort(list)
+    table.insert(list, 1, ANY_PLACE)
+    return list
+end
+
+local function Filtered()
+    return filter.text ~= "" or filter.quality ~= ANY_QUALITY or filter.place ~= ANY_PLACE
+end
+
+local function Matches(e)
+    if filter.quality ~= ANY_QUALITY then
+        local q = ItemQuality(e)
+        if not q or QualityLabel(q) ~= filter.quality then return false end
+    end
+    if filter.place ~= ANY_PLACE then
+        local kind, zone = PlaceLabels(e)
+        if kind ~= filter.place and zone ~= filter.place then return false end
+    end
+    return filter.text == "" or ItemName(e):lower():find(filter.text, 1, true) ~= nil
+end
+
 -- Items are collapsed to one line until clicked. Not saved between sessions.
 local expanded = setmetatable({}, { __mode = "k" })
 
@@ -370,8 +450,10 @@ function History.BuildLines()
     local function Add(line) lines[#lines + 1] = line end
     for i = #entries, 1, -1 do
         local e = entries[i]
-        Add({ type = "item", entry = e, open = expanded[e] })
-        if expanded[e] then AddDetails(Add, e) end
+        if Matches(e) then
+            Add({ type = "item", entry = e, open = expanded[e] })
+            if expanded[e] then AddDetails(Add, e) end
+        end
     end
     return lines
 end
@@ -381,15 +463,14 @@ end
 --------------------------------------------------------------------------------
 local LINE_H, VISIBLE = 20, 24
 local WIDTH = 440
+local LIST_TOP = 72          -- below the title and the filters
 local window, lines
 local queued = false
 
 local function ItemLook(e)
-    local name, _, quality = ns.ItemInfo(e.link)
-    e.quality = e.quality or quality
     local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id)
         or GetItemIcon and GetItemIcon(e.id)
-    return e.link:match("%[(.-)%]") or name or "?", icon or "Interface\\Icons\\INV_Misc_QuestionMark"
+    return ItemName(e), icon or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 
 local function DrawLine(f, line)
@@ -418,7 +499,7 @@ local function DrawLine(f, line)
         f.bg:Show()
         f.left:SetPoint("LEFT", 44, 0)
         f.left:SetText(name)
-        f.left:SetTextColor(ns.QualityColor(line.entry.quality))
+        f.left:SetTextColor(ns.QualityColor(ItemQuality(line.entry)))
         f.right:SetText(date("%b %d, %H:%M", line.entry.t))
     elseif line.type == "place" then
         f.left:SetText(History.PlaceText(line.entry))
@@ -459,7 +540,10 @@ local function Rebuild()
     local max = math.max(0, #lines - VISIBLE)
     window.bar:SetMinMaxValues(0, max)   -- also clamps the current position
     window.bar:SetShown(max > 0)
+    window.empty:SetText(#entries > 0 and "No items match these filters."
+        or "Items your group rolls for will be listed here.")
     window.empty:SetShown(#lines == 0)
+    window.reset:SetShown(Filtered())
     Draw()
 end
 
@@ -476,7 +560,7 @@ end
 local function CreateLine(parent, index)
     local f = CreateFrame("Button", nil, parent)
     f:SetSize(WIDTH - 40, LINE_H)
-    f:SetPoint("TOPLEFT", 12, -42 - (index - 1) * LINE_H)
+    f:SetPoint("TOPLEFT", 12, -LIST_TOP - (index - 1) * LINE_H)
     f.bg = f:CreateTexture(nil, "BACKGROUND")
     f.bg:SetPoint("TOPLEFT", 0, -1)   -- leaves a thin line between collapsed items
     f.bg:SetPoint("BOTTOMRIGHT")
@@ -513,12 +597,60 @@ local function CreateLine(parent, index)
     return f
 end
 
+-- After a filter changed: show the newest match.
+local function ApplyFilters()
+    window.bar:SetValue(0)
+    Rebuild()
+end
+
+local function BuildFilters(f)
+    local UI = ns.UI
+    local search = UI.MakeEditBox(f, 140)
+    search:SetPoint("TOPLEFT", 12, -42)
+    local hint = UI.NewText(search, 12, 0.5, 0.5, 0.5)
+    hint:SetPoint("LEFT", 8, 0)
+    hint:SetText("Search items")
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnTextChanged", function(self)
+        local text = self:GetText()
+        hint:SetShown(text == "")
+        text = strtrim(text):lower()
+        if text == filter.text then return end
+        filter.text = text
+        ApplyFilters()
+    end)
+
+    local function Choice(key, w, listFn)
+        local b = UI.MakeDropdown(f, w, listFn, function() return filter[key] end, function(v)
+            filter[key] = v
+            ApplyFilters()
+        end)
+        b.text:SetText(filter[key])
+        return b
+    end
+    local quality = Choice("quality", 110, History.QualityChoices)
+    quality:SetPoint("LEFT", search, "RIGHT", 6, 0)
+    local place = Choice("place", 154, History.PlaceChoices)
+    place:SetPoint("LEFT", quality, "RIGHT", 6, 0)
+
+    f.reset = UI.MakeButton(f, "Reset filters", 130, 24)
+    f.reset:SetPoint("BOTTOMLEFT", 16, 12)
+    f.reset:SetScript("OnClick", function()
+        filter.text, filter.quality, filter.place = "", ANY_QUALITY, ANY_PLACE
+        search:SetText("")
+        search:ClearFocus()
+        quality.text:SetText(ANY_QUALITY)
+        place.text:SetText(ANY_PLACE)
+        ApplyFilters()
+    end)
+end
+
 local function BuildWindow()
     local UI = ns.UI
     local f = CreateFrame("Frame", "SpoilsHistory", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     window = f
     f:Hide()
-    f:SetSize(WIDTH, 42 + VISIBLE * LINE_H + 46)
+    f:SetSize(WIDTH, LIST_TOP + VISIBLE * LINE_H + 46)
     f:SetPoint("CENTER")
     f:SetFrameStrata("HIGH")
     f:SetToplevel(true)
@@ -540,7 +672,8 @@ local function BuildWindow()
 
     f.empty = UI.NewText(f, 13, 0.6, 0.6, 0.6)
     f.empty:SetPoint("CENTER")
-    f.empty:SetText("Items your group rolls for will be listed here.")
+
+    BuildFilters(f)
 
     f.rows = {}
     for i = 1, VISIBLE do f.rows[i] = CreateLine(f, i) end
@@ -548,7 +681,7 @@ local function BuildWindow()
     local bar = CreateFrame("Slider", nil, f)
     f.bar = bar
     bar:SetOrientation("VERTICAL")
-    bar:SetPoint("TOPRIGHT", -10, -42)
+    bar:SetPoint("TOPRIGHT", -10, -LIST_TOP)
     bar:SetSize(10, VISIBLE * LINE_H)
     bar.bg = bar:CreateTexture(nil, "BACKGROUND")
     bar.bg:SetAllPoints()
@@ -567,7 +700,7 @@ local function BuildWindow()
         bar:SetValue(bar:GetValue() - delta * 3)
     end)
 
-    local clear = UI.MakeConfirmButton(f, "Clear history", 130, 24, function()
+    local clear = UI.MakeConfirmButton(f, "Clear all history", 130, 24, function()
         wipe(entries)
         Rebuild()
     end)
@@ -577,6 +710,7 @@ local function BuildWindow()
         bar:SetValue(0)
         Rebuild()
     end)
+    f:SetScript("OnHide", UI.HidePicker)
 end
 
 function History.Toggle()
