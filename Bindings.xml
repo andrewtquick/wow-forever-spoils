@@ -1,0 +1,7 @@
+<!-- Loaded by the client on its own; do not list it in Spoils.toc.
+     Renaming the binding would unbind every player's key. -->
+<Bindings>
+    <Binding name="SPOILS_HISTORY" category="Spoils">
+        Spoils_ToggleHistory()
+    </Binding>
+</Bindings>

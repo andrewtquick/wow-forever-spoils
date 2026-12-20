@@ -1,5 +1,6 @@
 --------------------------------------------------------------------------------
--- Options window: tabs for General / Text / Bars / Background / Buttons.
+-- Options window: tabs for General / Text / Bars / Background / Buttons / History /
+-- Profiles.
 -- Changes apply live to a preview of the roll frames shown while it is open.
 --------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
@@ -10,7 +11,7 @@ local FONT   = STANDARD_TEXT_FONT
 local BACKDROP_TPL = BackdropTemplateMixin and "BackdropTemplate" or nil
 local ACCENT = { 0.25, 0.65, 1.0 }
 
-local PANEL_W, PANEL_H = 560, 570
+local PANEL_W, PANEL_H = 620, 570
 local ROW_H   = 28
 local LABEL_W = 200
 local CTRL_X  = LABEL_W + 10
@@ -19,13 +20,14 @@ local config            -- the main window
 local picker            -- shared dropdown list
 
 --------------------------------------------------------------------------------
--- Settings access ("minimap.hide" style paths supported)
+-- Settings access ("minimap.hide" style paths supported; "global.x" is shared
+-- by all profiles)
 --------------------------------------------------------------------------------
 local function Resolve(path)
     local t = ns.db
     local last = path
     for part in path:gmatch("([^.]+)%.") do
-        t = t[part]
+        t = part == "global" and ns.global or t[part]
     end
     last = path:match("([^.]+)$")
     return t, last
@@ -65,6 +67,81 @@ local function MakeButton(parent, text, w, h)
     end)
     return b
 end
+
+-- For things that can't be undone: runs onConfirm on the second click.
+local function MakeConfirmButton(parent, text, w, h, onConfirm)
+    local b = MakeButton(parent, text, w, h)
+    local armed = false
+    local function Arm(on)
+        armed = on
+        b.text:SetText(on and "Click to confirm" or text)
+    end
+    b:SetScript("OnClick", function()
+        local confirmed = armed
+        Arm(not armed)
+        if confirmed then onConfirm() end
+    end)
+    b:HookScript("OnLeave", function() Arm(false) end)
+    return b
+end
+
+-- "[-] 100% [+]" in a window's title bar. The size is saved under key; x is the
+-- distance of the control's right edge from the window's right edge.
+local SCALE_MIN, SCALE_MAX, SCALE_STEP = 0.5, 2, 0.1
+
+local function AddScaler(f, key, x)
+    local label
+
+    -- in whole steps, and never taller than the screen
+    local function Limit(scale)
+        local fits = math.floor(UIParent:GetHeight() / f:GetHeight() / SCALE_STEP) * SCALE_STEP
+        scale = math.min(scale, SCALE_MAX, math.max(fits, 1))
+        return math.floor(math.max(scale, SCALE_MIN) / SCALE_STEP + 0.5) * SCALE_STEP
+    end
+    local function Apply(scale)
+        f:SetScale(scale)
+        label.text:SetText(format("%d%%", math.floor(scale * 100 + 0.5)))
+    end
+    -- Resizes around the clicked button, so it stays under the cursor.
+    local function Change(button, scale)
+        local old = f:GetScale()
+        scale = Limit(scale)
+        ns.global[key] = scale
+        local bx, by = button:GetCenter()
+        local left, top = f:GetLeft(), f:GetTop()
+        Apply(scale)
+        if bx and left then
+            local grow = old / scale - 1
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left + bx * grow, top + by * grow)
+        end
+    end
+
+    local plus = MakeButton(f, "+", 20, 20)
+    plus:SetPoint("TOPRIGHT", -x, -9)
+    plus:SetScript("OnClick", function(self) Change(self, f:GetScale() + SCALE_STEP) end)
+    label = MakeButton(f, "", 44, 20)
+    label:SetPoint("RIGHT", plus, "LEFT", -2, 0)
+    label:SetScript("OnClick", function(self) Change(self, 1) end)
+    label:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Window size (click for 100%)")
+        GameTooltip:Show()
+    end)
+    label:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    local minus = MakeButton(f, "-", 20, 20)
+    minus:SetPoint("RIGHT", label, "LEFT", -2, 0)
+    minus:SetScript("OnClick", function(self) Change(self, f:GetScale() - SCALE_STEP) end)
+
+    f.scaler = { minus = minus, label = label, plus = plus }
+    Apply(Limit(ns.global[key]))
+end
+
+-- shared with the history window
+ns.UI = {
+    FlatBackdrop = FlatBackdrop, NewText = NewText, MakeButton = MakeButton,
+    MakeConfirmButton = MakeConfirmButton, AddScaler = AddScaler, ACCENT = ACCENT,
+}
 
 --------------------------------------------------------------------------------
 -- Dropdown list popup (scrollable, with font / texture previews)
@@ -106,6 +183,7 @@ end
 local function OpenPicker(owner, list, current, mediaType, onSelect)
     local p = GetPicker()
     p.onSelect = onSelect
+    p:SetScale(config:GetScale())
 
     for i, name in ipairs(list) do
         local it = p.items[i]
@@ -240,7 +318,8 @@ local function AddRefresher(page, fn)
     page.refreshers[#page.refreshers + 1] = fn
 end
 
-local function Check(page, label, key, after)
+-- enabled: optional function, the box is grayed out while it returns false
+local function Check(page, label, key, after, enabled)
     local y = NextRow(page, label)
     local cb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
     cb:SetSize(24, 24)
@@ -250,7 +329,14 @@ local function Check(page, label, key, after)
         ns.ApplyAll()
         if after then after() end
     end)
-    AddRefresher(page, function() cb:SetChecked(Get(key)) end)
+    AddRefresher(page, function()
+        cb:SetChecked(Get(key))
+        if enabled then
+            local on = enabled() and true or false
+            cb:SetEnabled(on)
+            cb:SetAlpha(on and 1 or 0.4)
+        end
+    end)
 end
 
 local sliderCount = 0
@@ -290,7 +376,10 @@ local function Slider(page, label, key, minV, maxV, step, fmt)
     end)
 end
 
+-- key: a settings path, or { get = fn, set = fn } for anything else
 local function Dropdown(page, label, key, listFn, mediaType)
+    local get = type(key) == "table" and key.get or function() return Get(key) end
+    local set = type(key) == "table" and key.set or function(v) Set(key, v) end
     local y = NextRow(page, label)
     local b = CreateFrame("Button", nil, page, BACKDROP_TPL)
     b:SetSize(230, 22)
@@ -315,13 +404,13 @@ local function Dropdown(page, label, key, listFn, mediaType)
         if self.SetBackdropBorderColor then self:SetBackdropBorderColor(0, 0, 0, 1) end
     end)
     b:SetScript("OnClick", function(self)
-        OpenPicker(self, listFn(), Get(key), mediaType, function(v)
-            Set(key, v)
+        OpenPicker(self, listFn(), get(), mediaType, function(v)
+            set(v)
             self.text:SetText(v)
             ns.ApplyAll()
         end)
     end)
-    AddRefresher(page, function() b.text:SetText(Get(key)) end)
+    AddRefresher(page, function() b.text:SetText(get()) end)
 end
 
 local function ColorRow(page, label, key, hasAlpha)
@@ -415,12 +504,76 @@ local function BuildButtons(page)
     ColorRow(page, "Pass",           "kindColors.pass", false)
 end
 
+local function BuildHistory(page)
+    local function NotAll() return not Get("historyAll") end
+    Check(page,    "Record all rolls", "historyAll", function()
+        for _, fn in ipairs(page.refreshers) do fn() end
+    end)
+    Header(page,   "When not recording all rolls, record only:")
+    Check(page,    "Dungeon rolls", "historyDungeon", nil, NotAll)
+    Check(page,    "Raid rolls",    "historyRaid", nil, NotAll)
+    Header(page,   "Limits")
+    Dropdown(page, "Minimum item quality", "historyQuality", function() return ns.LISTS.historyQuality end)
+    Dropdown(page, "Keep history for",     "global.historyKeep", function() return ns.LISTS.historyKeep end)
+    Action(page,   "Delete older history now", "Delete old entries", function() ns.History.PurgeNow() end)
+    local note = NewText(page, 10, 0.55, 0.55, 0.55)
+    note:SetPoint("TOPLEFT", 0, -page.y - 8)
+    note:SetText("Older history is also deleted at login and whenever a new item is recorded.")
+end
+
+local function BuildProfiles(page)
+    Dropdown(page, "This character uses", { get = ns.CurrentProfile, set = ns.SwitchProfile }, ns.ProfileList)
+
+    local y = NextRow(page, "New profile")
+    local box = CreateFrame("EditBox", nil, page, BACKDROP_TPL)
+    box:SetSize(230, 22)
+    box:SetPoint("TOPLEFT", CTRL_X, y - 3)
+    FlatBackdrop(box, { 0.12, 0.12, 0.14, 1 }, { 0, 0, 0, 1 })
+    box:SetFont(FONT, 12, "")
+    box:SetTextColor(0.9, 0.9, 0.9)
+    box:SetTextInsets(8, 8, 0, 0)
+    box:SetMaxLetters(32)
+    box:SetAutoFocus(false)
+    local function Create()
+        local ok, reason = ns.CreateProfile(box:GetText())
+        if ok then
+            box:SetText("")
+            box:ClearFocus()
+        else
+            print("|cff33ff99Spoils|r: " .. reason)
+        end
+    end
+    box:SetScript("OnEnterPressed", Create)
+    box:SetScript("OnEscapePressed", function() box:ClearFocus() end)
+    local create = MakeButton(page, "Create", 80, 22)
+    create:SetPoint("LEFT", box, "RIGHT", 6, 0)
+    create:SetScript("OnClick", Create)
+
+    y = NextRow(page, "Delete this profile")
+    local delete = MakeConfirmButton(page, "Delete", 160, 22, ns.DeleteProfile)
+    delete:SetPoint("TOPLEFT", CTRL_X, y - 3)
+    AddRefresher(page, function()
+        local can = ns.CurrentProfile() ~= ns.DEFAULT_PROFILE
+        delete:SetEnabled(can)
+        delete:SetAlpha(can and 1 or 0.4)
+    end)
+
+    local note = NewText(page, 11, 0.55, 0.55, 0.55)
+    note:SetPoint("TOPLEFT", 0, -page.y - 10)
+    note:SetJustifyH("LEFT")
+    note:SetText("A new profile starts as a copy of the current one.\n"
+        .. "Each character remembers its profile. Characters on the same profile share every change.\n"
+        .. "How long history is kept and the window sizes are the same for all profiles.")
+end
+
 local TABS = {
     { "General",    BuildGeneral },
     { "Text",       BuildText },
     { "Bars",       BuildBars },
     { "Background", BuildBackground },
     { "Buttons",    BuildButtons },
+    { "History",    BuildHistory },
+    { "Profiles",   BuildProfiles },
 }
 
 --------------------------------------------------------------------------------
@@ -430,6 +583,12 @@ local function RefreshAll()
     for _, page in ipairs(config.pages) do
         for _, fn in ipairs(page.refreshers) do fn() end
     end
+end
+
+function ns.RefreshConfig()
+    if not config then return end
+    if picker then picker:Hide() end
+    RefreshAll()
 end
 
 local function SelectTab(index)
@@ -450,6 +609,7 @@ end
 local function BuildConfig()
     local f = CreateFrame("Frame", "SpoilsConfig", UIParent, BACKDROP_TPL)
     config = f
+    f:Hide()   -- frames start out shown; ToggleConfig would close it right away
     f:SetSize(PANEL_W, PANEL_H)
     f:SetPoint("CENTER", 150, 0)
     f:SetFrameStrata("HIGH")
@@ -478,12 +638,17 @@ local function BuildConfig()
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -2, -2)
 
+    local history = MakeButton(f, "Roll history", 100, 22)
+    history:SetPoint("TOPRIGHT", -40, -8)
+    history:SetScript("OnClick", function() ns.History.Toggle() end)
+    AddScaler(f, "configScale", 148)
+
     -- tabs
     f.tabs, f.pages = {}, {}
     local x = 16
     for i, def in ipairs(TABS) do
         local tab = CreateFrame("Button", nil, f)
-        tab:SetSize(96, 24)
+        tab:SetSize(80, 24)
         tab:SetPoint("TOPLEFT", x, -40)
         tab.text = NewText(tab, 13)
         tab.text:SetPoint("CENTER")
@@ -495,7 +660,7 @@ local function BuildConfig()
         tab.underline:SetHeight(2)
         tab:SetScript("OnClick", function() SelectTab(i) end)
         f.tabs[i] = tab
-        x = x + 100
+        x = x + 84
 
         local page = CreateFrame("Frame", nil, f)
         page:SetPoint("TOPLEFT", 20, -82)

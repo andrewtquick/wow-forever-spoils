@@ -1,6 +1,7 @@
 --------------------------------------------------------------------------------
 -- Minimap button (draggable around the minimap, works with square minimaps)
 --   Left click: options    Right click: lock/unlock frame    Shift+click: preview
+--   Middle click: roll history
 --------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
 
@@ -47,7 +48,7 @@ function ns.InitMinimap()
     button:SetFrameStrata("MEDIUM")
     button:SetFrameLevel(8)
     button:SetSize(31, 31)
-    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     button:RegisterForDrag("LeftButton")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 
@@ -70,6 +71,8 @@ function ns.InitMinimap()
     button:SetScript("OnClick", function(_, mouse)
         if mouse == "RightButton" then
             ns.ToggleMove()
+        elseif mouse == "MiddleButton" then
+            ns.History.Toggle()
         elseif IsShiftKeyDown() then
             ns.RunTest()
         else
@@ -92,6 +95,7 @@ function ns.InitMinimap()
         GameTooltip:AddLine("Spoils")
         GameTooltip:AddLine("|cffffffffLeft-click|r  options", 0.8, 0.8, 0.8)
         GameTooltip:AddLine("|cffffffffRight-click|r  unlock / lock position", 0.8, 0.8, 0.8)
+        GameTooltip:AddLine("|cffffffffMiddle-click|r  roll history", 0.8, 0.8, 0.8)
         GameTooltip:AddLine("|cffffffffShift-click|r  preview rolls", 0.8, 0.8, 0.8)
         GameTooltip:AddLine("|cffffffffDrag|r  move this button", 0.8, 0.8, 0.8)
         GameTooltip:Show()
