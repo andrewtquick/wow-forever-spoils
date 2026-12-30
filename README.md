@@ -22,7 +22,8 @@ Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat 
 - **Countdown bar** that drains over the roll's duration, with seconds remaining (turns a warning color in the last few seconds)
 - Your choice is marked on the bar with a check mark, your **roll number**, and the roll type
 - Winner (`Won: Name`) or `Everyone passed` shown when the roll ends
-- **Hover a row** to see every player's roll, class-colored and sorted highest first
+- **Hover a row** to see every player's roll, sorted highest first (class-colored by default)
+- **Hover Need, Greed or Pass** to see just the players who chose it, even after you have rolled
 - Hover the icon for the normal item tooltip; shift-click it to link the item in chat
 - Finished rolls linger for a few seconds (configurable) and then fade out
 
@@ -33,6 +34,7 @@ Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat 
 - Bar texture, height, quality or custom bar color, background color, border
 - Row backgrounds and borders with colors, transparency, border size and padding
 - **Five button styles**, shown as real previews in the dropdown: Classic, Flat Icons, Letters, Pills, Minimal, plus button size, spacing, and a color for each roll type
+- **Roll tooltips**: show full names, first names, first name with last initial, or last names; color names by class, roll type or a custom color; plus font, outline, text size, background and border. Only the Spoils roll tooltips change, not the rest of the game's
 - Fonts, bar textures, backgrounds and borders from **LibSharedMedia** are picked up automatically (ElvUI and many other addons register media there)
 - A live preview of the rows is shown while the options window is open
 
@@ -140,6 +142,7 @@ ElvUI has its own loot roll module, and it takes over the same frames. **Turn El
 | **Bar Text**   | Bar text font, outline and size · countdown on/off and colors · low-time threshold · your roll number and its color · winner / everyone-passed text                  |
 | **Background** | Row background and border textures, colors, border size, padding, quality-tinted icon border                                                                         |
 | **Buttons**    | Button style (with previews), size, spacing, and the color for Need, Greed and Pass                                                                                  |
+| **Tooltip**    | Name format and color, list passes when hovering a row, font, outline, text size, background and border of the roll tooltips, with a live preview                    |
 | **History**    | Record all / dungeon / raid rolls, minimum item quality, how long to keep history, delete old entries                                                                |
 | **Profiles**   | Switch, create and delete profiles                                                                                                                                   |
 
@@ -184,7 +187,7 @@ Spoils/
 ├── Spoils.toc      Addon manifest
 ├── Media.lua       Built-in fonts / textures plus LibSharedMedia lookups
 ├── Native.lua      Hides Blizzard's roll frames (alpha + mouse only, no taint-prone changes)
-├── Core.lua        Roll frames, countdown, roll tracking, drag bar, slash commands
+├── Core.lua        Roll frames, roll tooltips, countdown, roll tracking, drag bar, slash commands
 ├── Config.lua      Options window, dropdowns, color pickers, button previews
 ├── History.lua     Roll history log, its filters, its window and announcing results
 ├── Bindings.xml    Key binding for the roll history

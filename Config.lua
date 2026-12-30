@@ -1,6 +1,6 @@
 --------------------------------------------------------------------------------
--- Options window: tabs for General / Text / Bars / Background / Buttons / History /
--- Profiles.
+-- Options window: tabs for General / Text / Bars / Background / Buttons / Tooltip /
+-- History / Profiles.
 -- Changes apply live to a preview of the roll frames shown while it is open.
 --------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
@@ -11,7 +11,7 @@ local FONT   = STANDARD_TEXT_FONT
 local BACKDROP_TPL = BackdropTemplateMixin and "BackdropTemplate" or nil
 local ACCENT = { 0.25, 0.65, 1.0 }
 
-local PANEL_W, PANEL_H = 620, 570
+local PANEL_W, PANEL_H = 704, 570
 local ROW_H   = 28
 local LABEL_W = 200
 local CTRL_X  = LABEL_W + 10
@@ -488,7 +488,6 @@ local function BuildGeneral(page)
     Check(page,  "Show item level",      "showIlvl")
     Check(page,  "Show roll counts on buttons", "showCount")
     Check(page,  "Show pass button",     "showPass")
-    Check(page,  "List passes in tooltip", "showPassesTooltip")
     Check(page,  "Lock position (disables the drag bar)", "lockPosition")
     Check(page,  "Hide Blizzard's loot roll frames", "hideNative", function() if ns.Native then ns.Native.Refresh() end end)
     Check(page,  "Hide minimap button",  "minimap.hide", function() ns.UpdateMinimap() end)
@@ -529,6 +528,25 @@ local function BuildButtons(page)
     ColorRow(page, "Need",           "kindColors.need", false)
     ColorRow(page, "Greed",          "kindColors.greed", false)
     ColorRow(page, "Pass",           "kindColors.pass", false)
+end
+
+local function BuildTooltip(page)
+    Header(page,   "Names")
+    Dropdown(page, "Show names as",    "tipName", function() return ns.LISTS.tipName end)
+    Dropdown(page, "Name color",       "tipNameColor", function() return ns.LISTS.tipNameColor end)
+    ColorRow(page, "Custom name color", "tipCustomColor", false)
+    Check(page,    "List passes in tooltip", "showPassesTooltip")
+    Header(page,   "Style")
+    Dropdown(page, "Font",             "tipFont", function() return Media.List("font") end, "font")
+    Dropdown(page, "Outline",          "tipOutline", function() return ns.LISTS.outline end)
+    Slider(page,   "Text size",        "tipSize", 8, 20, 1)
+    Dropdown(page, "Background",       "tipBgTexture", function() return Media.List("background") end, "background")
+    ColorRow(page, "Background color", "tipBgColor", true)
+    Dropdown(page, "Border",           "tipBorderTexture", function() return Media.List("border") end, "border")
+    ColorRow(page, "Border color",     "tipBorderColor", true)
+    Slider(page,   "Border size",      "tipBorderSize", 1, 16, 1)
+    page:SetScript("OnShow", function() ns.ShowTooltipPreview(config) end)
+    page:SetScript("OnHide", ns.HideTooltipPreview)
 end
 
 local function BuildHistory(page)
@@ -591,6 +609,7 @@ local TABS = {
     { "Bars",       BuildBars },
     { "Background", BuildBackground },
     { "Buttons",    BuildButtons },
+    { "Tooltip",    BuildTooltip },
     { "History",    BuildHistory },
     { "Profiles",   BuildProfiles },
 }

@@ -39,6 +39,8 @@ ns.LISTS = {
     outline     = { "None", "Outline", "Thick Outline" },
     barColor    = { "Item quality", "Custom color" },
     buttonStyle = { "Classic", "Flat Icons", "Letters", "Pills", "Minimal" },
+    tipName      = { "Full name", "First name", "First name, last initial", "Last name" },
+    tipNameColor = { "Class", "Roll type", "Custom color" },
     -- starts at item quality 2, see MinQuality in History.lua
     historyQuality = { "Uncommon (green)", "Rare (blue)", "Epic (purple)", "Legendary (orange)" },
     historyKeep = { "1 day", "3 days", "7 days", "14 days", "30 days", "60 days", "90 days", "180 days", "365 days", "Forever" },
@@ -78,6 +80,11 @@ ns.DEFAULTS = {
         greed = { 1.00, 0.82, 0.20, 1 },
         pass  = { 0.85, 0.30, 0.30, 1 },
     },
+    -- roll tooltips
+    tipName = "Full name", tipNameColor = "Class", tipCustomColor = { 1, 1, 1, 1 },
+    tipFont = "Friz Quadrata", tipOutline = "None", tipSize = 12,
+    tipBgTexture = "Blizzard Tooltip", tipBgColor = { 0.09, 0.09, 0.19, 1 },
+    tipBorderTexture = "Blizzard Tooltip", tipBorderColor = { 1, 1, 1, 1 }, tipBorderSize = 12,
     -- roll history
     historyAll = true, historyDungeon = true, historyRaid = true,
     historyQuality = "Uncommon (green)",
@@ -246,9 +253,10 @@ local function CountKeys(t)
     return n
 end
 
-local function SetFontSafe(fs, size)
-    local flags = OUTLINE_FLAGS[db.outline] or ""
-    local path = Media.Fetch("font", db.font)
+-- font and outline default to the ones for the rows
+local function SetFontSafe(fs, size, font, outline)
+    local flags = OUTLINE_FLAGS[outline or db.outline] or ""
+    local path = Media.Fetch("font", font or db.font)
     if not fs:SetFont(path, size, flags) then
         fs:SetFont(STANDARD_TEXT_FONT, size, flags)
     end
@@ -481,44 +489,184 @@ local function UpdateRow(row)
     end
 end
 
-local function ShowRollTooltip(row)
-    GameTooltip:SetOwner(row, "ANCHOR_NONE")
-    GameTooltip:ClearAllLines()
-    GameTooltip:SetPoint("TOPLEFT", row, "TOPRIGHT", 8 + Pad(), 0)
+-- Puts a background and border on a frame; both nil removes them.
+local function ApplyBackdrop(f, bgFile, bgColor, edgeFile, edgeColor, size)
+    if not f.SetBackdrop then return end
+    if not (bgFile or edgeFile) then f:SetBackdrop(nil) return end
+    local edgeSize = edgeFile and size or 0
+    local inset = edgeFile and math.max(1, math.floor(edgeSize / 4)) or 0
+    f:SetBackdrop({
+        bgFile = bgFile, edgeFile = edgeFile,
+        tile = true, tileSize = 16, edgeSize = edgeSize,
+        insets = { left = inset, right = inset, top = inset, bottom = inset },
+    })
+    f:SetBackdropColor(unpack(bgColor))
+    f:SetBackdropBorderColor(unpack(edgeColor))
+end
 
-    local r, g, b = QualityColor(row.info.quality)
-    GameTooltip:AddLine(row.info.name or "?", r, g, b)
+--------------------------------------------------------------------------------
+-- Roll tooltips: who chose what, shown when hovering a row or a roll button.
+-- They have a frame of their own, because styling GameTooltip would change
+-- every other tooltip in the game too.
+--------------------------------------------------------------------------------
+local function CreateTip(name)
+    local t = CreateFrame("Frame", name, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    t:SetFrameStrata("TOOLTIP")
+    t:SetClampedToScreen(true)
+    t:Hide()
+    t.lines, t.used = {}, 0
+    return t
+end
 
+local tip = CreateTip("SpoilsTooltip")                 -- .row and .kind: what it shows
+local previewTip = CreateTip("SpoilsTooltipPreview")   -- next to the options window
+
+local function TipLine(t, text, r, g, b, right, size)
+    t.used = t.used + 1
+    local line = t.lines[t.used]
+    if not line then
+        line = {
+            left  = t:CreateFontString(nil, "OVERLAY"),
+            right = t:CreateFontString(nil, "OVERLAY"),
+        }
+        t.lines[t.used] = line
+    end
+    size = size or db.tipSize
+    SetFontSafe(line.left, size, db.tipFont, db.tipOutline)
+    SetFontSafe(line.right, size, db.tipFont, db.tipOutline)
+    line.left:SetText(text)
+    line.left:SetTextColor(r, g, b)
+    line.right:SetText(right or "")
+    line.right:SetTextColor(0.2, 1, 0.2)
+end
+
+local function TipTitle(t, text, r, g, b)
+    t.used = 0
+    TipLine(t, text, r, g, b, nil, db.tipSize + 2)
+end
+
+-- Sizes the tooltip to its lines and shows it.
+local function TipShow(t)
+    local bgFile   = Media.Fetch("background", db.tipBgTexture)
+    local edgeFile = Media.Fetch("border", db.tipBorderTexture)
+    local pad = math.max(8, edgeFile and db.tipBorderSize or 0)   -- keeps text off the border
+
+    local width, y = 0, pad
+    for i, line in ipairs(t.lines) do
+        local shown = i <= t.used
+        line.left:SetShown(shown)
+        line.right:SetShown(shown)
+        if shown then
+            line.left:ClearAllPoints()
+            line.left:SetPoint("TOPLEFT", pad, -y)
+            line.right:ClearAllPoints()
+            line.right:SetPoint("TOPRIGHT", -pad, -y)
+            local rightW = line.right:GetStringWidth()
+            width = math.max(width, line.left:GetStringWidth() + (rightW > 0 and rightW + 16 or 0))
+            y = y + math.max(line.left:GetStringHeight(), line.right:GetStringHeight()) + 3
+        end
+    end
+    t:SetSize(width + 2 * pad, y - 3 + pad)
+    ApplyBackdrop(t, bgFile, db.tipBgColor, edgeFile, db.tipBorderColor, db.tipBorderSize)
+    t:Show()
+end
+
+-- The name as chosen on the Tooltip tab. Names without a last name stay as they are.
+local function TipName(name)
+    local short = name:match("^([^-]+)") or name
+    local first, last = short:match("^(%S+)%s+(.+)$")
+    if not first then return short end
+    if db.tipName == "First name" then return first end
+    if db.tipName == "Last name" then return last end
+    if db.tipName == "First name, last initial" then
+        -- one whole UTF-8 character, which can be several bytes
+        return first .. " " .. (last:match("^[^\128-\191][\128-\191]*") or last) .. "."
+    end
+    return short
+end
+
+local function TipNameColor(name, class, kind)
+    local mode = db.tipNameColor
+    if mode == "Custom color" then return unpack(db.tipCustomColor, 1, 3) end
+    if mode == "Roll type" then return unpack(db.kindColors[kind], 1, 3) end
+    class = class or ClassOf(name)
+    local col = class and RAID_CLASS_COLORS[class]
+    if col then return col.r, col.g, col.b end
+    return 1, 1, 1
+end
+
+-- Adds a line for everyone who chose this kind, highest roll first. Returns
+-- whether there was anyone to list.
+local function AddRollLines(t, data, kind, withIcon)
+    local list = {}
+    for who, e in pairs(data[kind]) do
+        list[#list + 1] = { who = who, roll = e.roll, class = e.class }
+    end
+    table.sort(list, function(a, c)
+        local ra, rc = a.roll or -1, c.roll or -1
+        if ra ~= rc then return ra > rc end
+        return a.who < c.who
+    end)
+    for _, e in ipairs(list) do
+        local right = e.roll and tostring(e.roll) or ""
+        if withIcon then right = right .. " |T" .. RollIcon(kind) .. ":16:16|t" end
+        local r, g, b = TipNameColor(e.who, e.class, kind)
+        TipLine(t, TipName(e.who), r, g, b, right)
+    end
+    return #list > 0
+end
+
+local function FillRollTip(t, info, data)
+    TipTitle(t, info.name or "?", QualityColor(info.quality))
     local any = false
     for _, kind in ipairs(KINDS) do
         if kind ~= "pass" or db.showPassesTooltip then
-            local list = {}
-            for who, e in pairs(row.data[kind]) do
-                list[#list + 1] = { who = who, roll = e.roll }
-            end
-            table.sort(list, function(a, c)
-                return (a.roll or -1) > (c.roll or -1)
-            end)
-            for _, e in ipairs(list) do
-                any = true
-                local right = ""
-                if e.roll then right = "|cff33ff33" .. e.roll .. "|r " end
-                right = right .. "|T" .. RollIcon(kind) .. ":16:16|t"
-                GameTooltip:AddDoubleLine(ColoredName(e.who), right, 1, 1, 1, 1, 1, 1)
-            end
+            if AddRollLines(t, data, kind, true) then any = true end
         end
     end
-    if not any then
-        GameTooltip:AddLine("No rolls yet", 0.6, 0.6, 0.6)
+    if not any then TipLine(t, "No rolls yet", 0.6, 0.6, 0.6) end
+    TipShow(t)
+end
+
+local function ShowRollTooltip(row)
+    tip.row, tip.kind = row, nil
+    tip:ClearAllPoints()
+    tip:SetPoint("TOPLEFT", row, "TOPRIGHT", 8 + Pad(), 0)
+    FillRollTip(tip, row.info, row.data)
+end
+
+-- Need / Greed / Pass button: only the players who chose that button
+local function ShowButtonTooltip(row, kind)
+    tip.row, tip.kind = row, kind
+    tip:ClearAllPoints()
+    tip:SetPoint("BOTTOM", row.buttons[kind], "TOP", 0, 2)
+    TipTitle(tip, ROLL[kind].label, 1, 0.82, 0)
+    if not AddRollLines(tip, row.data, kind) then
+        TipLine(tip, "No one yet", 0.6, 0.6, 0.6)
     end
-    GameTooltip:Show()
+    TipShow(tip)
 end
 
 local function RefreshTooltipIfHovered(row)
-    if GameTooltip:IsShown() and GameTooltip:GetOwner() == row and row.hoverRolls then
-        ShowRollTooltip(row)
-    end
+    if not tip:IsShown() or tip.row ~= row then return end
+    if tip.kind then ShowButtonTooltip(row, tip.kind) else ShowRollTooltip(row) end
 end
+
+local PREVIEW_INFO = { name = "Lightforge Breastplate", quality = 3 }
+local PREVIEW_DATA = {
+    need  = { ["Thrallfan Stormborn"] = { roll = 97, class = "SHAMAN" },
+              ["Mageface Emberlane"]  = { roll = 34, class = "MAGE" } },
+    greed = { ["Bobthebuilder Stone"] = { roll = 12, class = "WARRIOR" } },
+    pass  = { ["Sneakers Nightfall"]  = { class = "ROGUE" } },
+}
+
+-- A sample beside the options window while its Tooltip tab is open.
+function ns.ShowTooltipPreview(window)
+    previewTip:ClearAllPoints()
+    previewTip:SetPoint("TOPLEFT", window, "TOPRIGHT", 8, 0)
+    FillRollTip(previewTip, PREVIEW_INFO, PREVIEW_DATA)
+end
+function ns.HideTooltipPreview() previewTip:Hide() end
 
 --------------------------------------------------------------------------------
 -- Row styling (settings -> frames)
@@ -536,15 +684,7 @@ local function StyleBackground(row)
     bg:SetPoint("TOPLEFT", row, "TOPLEFT", -pad, pad)
     bg:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", pad, -pad)
 
-    local edgeSize = edgeFile and db.borderSize or 0
-    local inset = edgeFile and math.max(1, math.floor(edgeSize / 4)) or 0
-    bg:SetBackdrop({
-        bgFile = bgFile, edgeFile = edgeFile,
-        tile = true, tileSize = 16, edgeSize = edgeSize,
-        insets = { left = inset, right = inset, top = inset, bottom = inset },
-    })
-    bg:SetBackdropColor(unpack(db.bgColor))
-    bg:SetBackdropBorderColor(unpack(db.borderColor))
+    ApplyBackdrop(bg, bgFile, db.bgColor, edgeFile, db.borderColor, db.borderSize)
     bg:Show()
 end
 
@@ -669,7 +809,7 @@ end
 -- Row creation
 --------------------------------------------------------------------------------
 local function ReleaseRow(row)
-    if GameTooltip:GetOwner() == row then GameTooltip:Hide() end
+    if tip.row == row then tip:Hide() end
     row:Hide()
     row.rollID, row.fadeAt = nil, nil
     for i, r in ipairs(active) do
@@ -685,6 +825,7 @@ local function DoRoll(row, kind)
         row.myRoll = (kind == "need" or kind == "greed") and math.random(1, 100) or nil
         row.data[kind][playerName] = { roll = row.myRoll }
         UpdateRow(row)
+        RefreshTooltipIfHovered(row)
         return
     end
     if row.rollID then
@@ -717,12 +858,10 @@ local function CreateRollButton(row, kind)
             self.icon:SetTexture(RollIcon(kind))
         end
     end)
-    b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(ROLL[kind].label)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- buttons are disabled after rolling; the tooltip should still work then
+    b:SetMotionScriptsWhileDisabled(true)
+    b:SetScript("OnEnter", function() ShowButtonTooltip(row, kind) end)
+    b:SetScript("OnLeave", function() tip:Hide() end)
     return b
 end
 
@@ -754,7 +893,6 @@ local function CreateRow()
     iconFrame.ilvl:SetTextColor(1, 1, 1)
 
     iconFrame:SetScript("OnEnter", function(self)
-        row.hoverRolls = false
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if row.test then
             GameTooltip:SetText(row.info.name or "?", QualityColor(row.info.quality))
@@ -821,14 +959,8 @@ local function CreateRow()
     bar.status:SetPoint("CENTER")
 
     -- Hover tooltip with every roll -----------------------------------------
-    row:SetScript("OnEnter", function(self)
-        self.hoverRolls = true
-        ShowRollTooltip(self)
-    end)
-    row:SetScript("OnLeave", function(self)
-        self.hoverRolls = false
-        GameTooltip:Hide()
-    end)
+    row:SetScript("OnEnter", ShowRollTooltip)
+    row:SetScript("OnLeave", function() tip:Hide() end)
 
     -- Timer / fade ----------------------------------------------------------
     row:SetScript("OnUpdate", function(self)
@@ -908,7 +1040,6 @@ local function AddRow(rollID, rollTime, info)
     row.duration  = rollTime / 1000
     row.data      = { need = {}, greed = {}, pass = {} }
     row.myChoice, row.myRoll, row.winner, row.allPassed, row.fadeAt = nil, nil, nil, nil, nil
-    row.hoverRolls = false
     row:SetAlpha(1)
 
     -- item level (equippable items only)
@@ -962,7 +1093,11 @@ function ns.ApplyAll()
     end
 
     anchor:SetSize(db.width, db.iconSize)
-    for _, row in ipairs(active) do Refresh(row) end
+    for _, row in ipairs(active) do
+        Refresh(row)
+        RefreshTooltipIfHovered(row)
+    end
+    if previewTip:IsShown() then FillRollTip(previewTip, PREVIEW_INFO, PREVIEW_DATA) end
     Reflow()
 end
 
@@ -1265,9 +1400,9 @@ function ns.RunTest()
         texture = "Interface\\Icons\\INV_Jewelry_Ring_21",
         canNeed = true, canGreed = true,
     })
-    r1.data.need["Thrallfan"] = {}
-    r1.data.need["Mageface"]  = {}
-    r1.data.greed["Bobthebuilder"] = {}
+    r1.data.need["Thrallfan Stormborn"] = { class = "SHAMAN" }
+    r1.data.need["Mageface Emberlane"]  = { class = "MAGE" }
+    r1.data.greed["Bobthebuilder Stone"] = { class = "WARRIOR" }
     UpdateRow(r1)
 
     local r2 = AddRow(-2, 30000, {
@@ -1275,10 +1410,10 @@ function ns.RunTest()
         texture = "Interface\\Icons\\INV_Chest_Plate03",
         canNeed = true, canGreed = true,
     })
-    r2.data.need["Thrallfan"] = { roll = 97 }
-    r2.data.need["Mageface"]  = { roll = 34 }
+    r2.data.need["Thrallfan Stormborn"] = { roll = 97, class = "SHAMAN" }
+    r2.data.need["Mageface Emberlane"]  = { roll = 34, class = "MAGE" }
     r2.data.need[playerName]  = { roll = 91 }
-    r2.data.greed["Bobthebuilder"] = { roll = 12 }
+    r2.data.greed["Bobthebuilder Stone"] = { roll = 12, class = "WARRIOR" }
     r2.myChoice, r2.myRoll = "need", 91
     UpdateRow(r2)
 
