@@ -8,7 +8,7 @@
   A clean, fully customizable reskin of the group loot roll frames for <b>WoW Forever</b>.
 </p>
 
-Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat design: a square item icon, a quality-colored name, roll buttons with live counts, and a timer bar that counts down to the end of the roll. Every part of it can be restyled from an in-game options window.
+Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat design: a square item icon, a quality-colored name, roll buttons with live counts, and a timer bar that counts down to the end of the roll. Every part of it can be restyled from an in-game options window, and a searchable **roll history** keeps track of what dropped, where, and who won it.
 
 ---
 
@@ -49,10 +49,27 @@ Spoils replaces Blizzard's Need / Greed / Pass roll frames with a compact, flat 
 - Each item shows when it dropped and, expanded, where (**World, Dungeon or Raid**, plus the zone and, when the game reports it, the boss)
 - The **winner is listed first** with their Need / Greed choice and roll, then everyone else from the highest roll to the lowest, with passes last. Your own roll is marked **(me)**
 - Hover an item for its tooltip; shift-click it to link it in chat
-- **Filter the list** by item name, quality and location (a kind of place such as _Dungeon_, or a single zone). Filters combine; **Reset filters** shows everything again
+- **Right-click an item to announce the results** in Say, Party, Raid or Guild chat (only the channels you can use right now are offered). The winner comes first, then every Need roll and then every Greed roll, each from the highest to the lowest. Passes are left out:
+
+  ```text
+  Spoils - [Lightforge Breastplate]
+  Roll Results
+  ------------------------------
+  Thrallfan .......... [Need] 97
+  Mageface ........... [Need] 34
+  Bobthebuilder ..... [Greed] 12
+  ```
+
+  Periods fill each result line to 30 characters. If a name is too long for that, every line is made longer by the same amount.
+
+- **Filter the list** with the row of controls at the top of the window:
+  - **Item**: type any part of the name; upper and lower case don't matter
+  - **Quality**: show a single quality, such as Rare
+  - **Location**: all of _World_, _Dungeon_ or _Raid_, or a single zone such as _Dungeon: Deadmines_
+- Filters can be combined, and the lists only offer what is in your history. They stay set until you click **Reset filters**, `/reload` or log out
 - Choose what is recorded on the **History** tab: all rolls, or only dungeon and / or raid rolls, from a minimum item quality up (green by default)
 - Kept for 90 days by default (1 day to forever), separately for each character: you only see the rolls that character saw. Older entries are deleted at login and whenever a new item is recorded, or right away with `/spoils purge`
-- _Reset to defaults_ keeps the log and how long it is stored; use **Clear all history** in the window to empty it
+- _Reset to defaults_ keeps the log and how long it is stored; use **Clear all history** in the window to empty it, including items hidden by a filter
 
 **Profiles**
 
@@ -154,6 +171,8 @@ When reporting a problem, please include your client build (shown in the login m
 - **Need, Greed and Pass only.** WoW Forever has no Disenchant or Transmog rolls, so those buttons do not exist.
 - Other players' rolls come from the loot history. If the game doesn't report a roll, its row may show fewer details than the game's own frame.
 - The hover tooltip matches rolls to rows by item ID, so two identical items rolled at the same moment share one tooltip.
+- Announced results write Need and Greed as words, because chat messages can't contain icons. The chat font gives letters different widths, so the rolls don't line up exactly even though every line has the same number of characters.
+- Announcing sends one chat line per roll, all at once. In a large raid the game may hold back some lines.
 - Icons are shipped as `.tga` (the format the client reads for custom textures).
 
 ---
@@ -167,15 +186,9 @@ Spoils/
 ├── Native.lua      Hides Blizzard's roll frames (alpha + mouse only, no taint-prone changes)
 ├── Core.lua        Roll frames, countdown, roll tracking, drag bar, slash commands
 ├── Config.lua      Options window, dropdowns, color pickers, button previews
-├── History.lua     Roll history log and its window
+├── History.lua     Roll history log, its filters, its window and announcing results
 ├── Bindings.xml    Key binding for the roll history
 ├── Minimap.lua     Minimap button
 ├── CHANGELOG.md    What changed in each version
 └── Art/            Addon list icon and minimap icon (.tga)
 ```
-
----
-
-## Contributing
-
-Bug reports and pull requests are welcome. Open an issue with the details described under **Troubleshooting**, or send a pull request with a short description of what changed and how you tested it in game.

@@ -299,6 +299,7 @@ ns.UI = {
     FlatBackdrop = FlatBackdrop, NewText = NewText, MakeButton = MakeButton,
     MakeConfirmButton = MakeConfirmButton, AddScaler = AddScaler, ACCENT = ACCENT,
     MakeEditBox = MakeEditBox, MakeDropdown = MakeDropdown, HidePicker = HidePicker,
+    OpenPicker = OpenPicker,
 }
 
 --------------------------------------------------------------------------------

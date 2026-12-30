@@ -339,6 +339,81 @@ function History.PlaceText(e)
 end
 
 --------------------------------------------------------------------------------
+-- Announcing a result in chat
+--------------------------------------------------------------------------------
+local ANNOUNCE_WIDTH = 30   -- characters per result line, periods included
+
+-- In characters, not bytes, so names with accents line up too.
+local function Len(s) return strlenutf8 and strlenutf8(s) or #s end
+
+-- Chat can't show textures, so the roll type is written as a word.
+-- Ranked like the game ranks them: winner, then Need, then Greed, each from the
+-- highest roll down. Passes and players who didn't roll are left out.
+function History.AnnounceLines(e)
+    local rolled = {}
+    for _, r in ipairs(e.rolls) do
+        if r.kind == "need" or r.kind == "greed" then rolled[#rolled + 1] = r end
+    end
+    table.sort(rolled, function(a, b)
+        local wa, wb = a.name == e.winner, b.name == e.winner
+        if wa ~= wb then return wa end
+        if a.kind ~= b.kind then return a.kind == "need" end
+        local ra, rb = a.roll or -1, b.roll or -1
+        if ra ~= rb then return ra > rb end
+        return a.name < b.name
+    end)
+
+    -- "Name ....... [Need] 97": periods fill each line to the same width. The
+    -- width grows for long names so every line keeps at least a few periods.
+    local rows, width = {}, ANNOUNCE_WIDTH
+    for i, r in ipairs(rolled) do
+        local left = r.name:match("^([^-]+)") or r.name
+        local right = "[" .. ns.ROLL_WORD[r.kind] .. "] " .. (r.roll and tostring(r.roll) or "?")
+        rows[i] = { left, right }
+        width = math.max(width, Len(left) + Len(right) + 5)   -- 3 periods and 2 spaces
+    end
+
+    local out = { "Spoils - " .. e.link, "Roll Results", string.rep("-", width) }
+    for _, row in ipairs(rows) do
+        local left, right = row[1], row[2]
+        out[#out + 1] = left .. " " .. string.rep(".", width - Len(left) - Len(right) - 2) .. " " .. right
+    end
+    if #rolled == 0 then
+        out[#out + 1] = e.allPassed and "Everyone passed" or "No rolls recorded"
+    end
+    return out
+end
+
+-- Label shown in the menu -> chat type. Only channels you can use right now.
+local function AnnounceChoices()
+    local list, map = {}, {}
+    local function Add(label, chat)
+        list[#list + 1] = label
+        map[label] = chat
+    end
+    Add("Announce in Say", "SAY")
+    if IsInGroup and IsInGroup() then Add("Announce in Party", "PARTY") end
+    if IsInRaid and IsInRaid() then Add("Announce in Raid", "RAID") end
+    if IsInGuild and IsInGuild() then Add("Announce in Guild", "GUILD") end
+    return list, map
+end
+
+-- Sent straight from the click: Say outside instances needs a key or mouse press.
+function History.Announce(e, chat)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    for _, line in ipairs(History.AnnounceLines(e)) do
+        send(line, chat)
+    end
+end
+
+local function OpenAnnounceMenu(owner, e)
+    local list, map = AnnounceChoices()
+    ns.UI.OpenPicker(owner, list, nil, nil, function(label)
+        if map[label] then History.Announce(e, map[label]) end
+    end)
+end
+
+--------------------------------------------------------------------------------
 -- Filters. Not saved between sessions.
 --------------------------------------------------------------------------------
 local ANY_QUALITY, ANY_PLACE = "All qualities", "All locations"
@@ -578,16 +653,21 @@ local function CreateLine(parent, index)
     f.left:SetJustifyH("LEFT")
     f.left:SetWordWrap(false)
 
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     f:SetScript("OnEnter", function(self)
         if not (self.line and self.line.type == "item") then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetHyperlink(self.line.entry.link)
+        GameTooltip:AddLine("Right-click: announce the results in chat", 0.4, 0.8, 1)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f:SetScript("OnClick", function(self)
+    f:SetScript("OnClick", function(self, button)
         if not (self.line and self.line.type == "item") then return end
-        if IsModifierKeyDown() then
+        if button == "RightButton" then
+            GameTooltip:Hide()
+            OpenAnnounceMenu(self, self.line.entry)
+        elseif IsModifierKeyDown() then
             if HandleModifiedItemClick then HandleModifiedItemClick(self.line.entry.link) end
         else
             GameTooltip:Hide()   -- it would cover the details
